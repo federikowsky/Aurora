@@ -80,3 +80,10 @@ done
 ```
 
 [All 96 rows](evidence/2026-11-25-registration.csv) are from six pairs on Linux 6.18.57 x86-64, AMD EPYC 9V74, affinity 0–8, LDC 1.42.0, DUB 1.41.0, release (`-O2 -release -enable-inlining`), one process and one measured thread on CPU 1, no socket or logging. CPU quota and physical isolation unverified. Each normal row has 6,000 warm-up and 60,000 checked operations. Setup has 3 warm-up and 20 measured constructions, each with 128 extra routes. D-GC accounting excludes native and stack memory. This comparison is not an HTTP throughput or tail-latency result.
+
+
+### JSON validation boundary (29 November 2026)
+
+[Harness](evidence/2026-11-29-validation.d) and [raw paired rows](evidence/2026-11-29-validation.csv). For the 29 November comparison copy the harness unchanged to `benchmarks/evidence/` in both the base `31130b69` and the validation candidate `3a5dec98` first. From each checkout build `dub build benchmarks/evidence/2026-11-29-validation.d --single --compiler=ldc2 --build=release`, verify that the external DUB selections agree, then run `./benchmarks/evidence/aurora_validation_cost` in six alternating base/candidate pairs. The archive also contains the original standalone consumer packaging and command records.
+
+Each new process checks successful and wrong-type JSON with the same HTTP bytes and response. There are 1,000 warm-up and 10,000 measured iterations per row. GC is enabled; the thread allocation counter includes parsing/mapping and the checked in-memory response; native allocations, network, setup and logging are excluded. Nanoseconds are elapsed time for the row, not a latency percentile. Do not compare timings for responses that changed semantics.
