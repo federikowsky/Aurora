@@ -104,6 +104,24 @@ unittest
     req.body.shouldEqual("{\"name\":\"Alice\"}");
 }
 
+@("absent and empty request bodies have length zero; literal text is preserved")
+unittest
+{
+    foreach (wireBody; ["", "Content-Length: 0\r\n"])
+    {
+        auto bytes = cast(ubyte[]) ("POST / HTTP/1.1\r\nHost: localhost\r\n" ~ wireBody ~ "\r\n").dup;
+        auto req = HTTPRequest.parse(bytes);
+        req.isComplete().shouldBeTrue;
+        req.body().length.shouldEqual(0);
+    }
+    auto bytes = cast(ubyte[]) "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 6\r\n\r\n(null)".dup;
+    auto req = HTTPRequest.parse(bytes);
+    req.isComplete().shouldBeTrue;
+    auto owned = req.body();
+    bytes[$ - 1] = '!';
+    owned.shouldEqual("(null)");
+}
+
 // Test 4: Parse headers
 @("parse request headers")
 unittest

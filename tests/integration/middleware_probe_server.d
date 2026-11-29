@@ -19,6 +19,7 @@ final class ProbeError : Exception
 }
 
 private final class Trace { string value = "G"; }
+private struct Input { string name; }
 
 void main(string[] args)
 {
@@ -128,6 +129,21 @@ void main(string[] args)
     app.get("/boom", (ref Context ctx) {
         throw new ProbeError();
     });
+    auto input = new WebMiddleware.ValidationMiddleware!Input;
+    input.onValidated = (Input value) {
+        if (value.name == "reserved")
+            throw new WebMiddleware.ValidationException("reserved by the application");
+    };
+    app.post("/validated/:outcome",
+        (ref Context ctx, scope WebMiddleware.NextFunction next) { input.handle(ctx, next); },
+        (ref Context ctx) {
+            ctx.header("X-Endpoint", "ran");
+            if (ctx.params["outcome"] == "handled") throw new ProbeError;
+            if (ctx.params["outcome"] == "unexpected") throw new Exception("endpoint failure");
+            ctx.send("accepted");
+        });
+    app.addExceptionHandler!(WebMiddleware.ValidationException)(
+        (ref Context ctx, WebMiddleware.ValidationException error) { ctx.status(409).send("reserved"); });
     app.addExceptionHandler!ProbeError((ref Context ctx, ProbeError error) {
         ctx.status(418).send("handled");
     });

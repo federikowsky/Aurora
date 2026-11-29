@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 from pathlib import Path
 import socket
 import subprocess
@@ -56,13 +57,15 @@ def server(binary: str, workers: int):
                 assert (directory / "stopped").exists(), "App.listen() did not return"
 
 
-def request(port: int, method: str, path: str, extra: str = "") -> tuple[int, dict[bytes, bytes], bytes]:
+def request(port: int, method: str, path: str, extra: str = "", payload: bytes | None = None) -> tuple[int, dict[bytes, bytes], bytes]:
     with socket.create_connection(("127.0.0.1", port), 5) as peer:
         peer.settimeout(2)
+        if payload is not None:
+            extra += f"Content-Type: application/json\r\nContent-Length: {len(payload)}\r\n"
         peer.sendall(
             f"{method} {path} HTTP/1.1\r\n"
             "Host: localhost\r\n"
-            f"{extra}Connection: close\r\n\r\n".encode()
+            f"{extra}Connection: close\r\n\r\n".encode() + (payload or b"")
         )
         response = bytearray()
         while True:
@@ -86,6 +89,34 @@ def request(port: int, method: str, path: str, extra: str = "") -> tuple[int, di
 def assert_global(headers: dict[bytes, bytes], order: bytes) -> None:
     assert headers.get(b"x-global-policy") == b"executed", headers
     assert headers.get(b"x-execution-order") == order, headers
+
+
+def probe_validation(port: int) -> None:
+    valid = b'{"name":"Ada"}'
+    for outcome, payload, code, expected, ran in (
+        ("ok", valid, 200, b"accepted", True),
+        ("handled", valid, 418, b"handled", True),
+        ("ok", b'{"name":"reserved"}', 409, b"reserved", False),
+        ("unexpected", valid, 500, None, False),  # Fallback creates a fresh response.
+    ):
+        status, headers, body = request(port, "POST", "/validated/" + outcome, payload=payload)
+        assert status == code, (outcome, status, body)
+        if expected is None:
+            assert json.loads(body) == {"error": "Internal Server Error"}, body
+        else:
+            assert body == expected, (outcome, body)
+        assert (headers.get(b"x-endpoint") == b"ran") == ran, (outcome, headers)
+
+    for payload, reason in (
+        (b"", "Request body is empty"),
+        (b'{"name":1}', "must be string"),
+        (br'{"name":"a\q"}', "Invalid JSON:"),
+    ):
+        status, headers, body = request(port, "POST", "/validated/ok", payload=payload)
+        assert status == 400 and headers[b"content-type"] == b"application/json", (status, headers, body)
+        error = json.loads(body)
+        assert error["status"] == 400 and reason in error["error"], error
+        assert b"x-endpoint" not in headers, headers
 
 
 def probe(port: int) -> None:
@@ -151,7 +182,8 @@ if __name__ == "__main__":
         for workers in (1, 2):
             with server(binary, workers) as port:
                 probe(port)
-            print(f"PASS middleware socket contract (19 cases, workers={workers})", flush=True)
+                probe_validation(port)
+            print(f"PASS middleware socket contract (19 routing + 7 validation cases, workers={workers})", flush=True)
     except (AssertionError, OSError) as error:
         print(f"FAIL middleware socket contract: {error!r}", flush=True)
         sys.exit(1)
