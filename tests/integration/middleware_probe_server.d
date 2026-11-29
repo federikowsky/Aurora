@@ -33,6 +33,7 @@ void main(string[] args)
     auto directory = args[2];
 
     auto app = new App(config);
+    app.get("/request-count", (ref Context ctx) { ctx.send(app.totalRequests().to!string); });
 
     app.use((ref Context ctx, WebMiddleware.NextFunction next) {
         ctx.storage.set("order", ctx.storage.get!int("order") + 1);
