@@ -20,6 +20,8 @@ For endpoints with a shared prefix or policy, use [a group](#middleware-and-poli
 
 [Context](../source/aurora/web/context.d) gives access to `request`, `response`, `params` and request-local storage. Query/body access belongs to [HTTPRequest](../source/aurora/http/package.d), not fictional `ctx.query`/`ctx.body` getters. Raw accessor views are borrowed; convenience accessors can copy/allocate. Neither a `Context` copy nor a raw view extends the backing buffer's lifetime. Make an explicitly owned copy when data must outlive dispatch.
 
+An absent or zero-length HTTP body returns an empty string from `request.body()`; a nonempty body returns an owned string. Test its length when checking for an empty payload. The text `"(null)"` is an ordinary six-byte payload.
+
 Independent live request wrappers retain separate parser state with the selected Wire revision. Each wrapper still borrows its own input bytes, so those buffers must remain alive and unchanged until their wrappers are released. Sequential parses reuse an idle parser; cold or overlapping wrappers can allocate parser state on the native heap.
 
 ## Producing output
@@ -79,7 +81,7 @@ Rate limiting, CORS, security headers, tracing, health, circuit-breaker, bulkhea
 
 [schema/json.d](../source/aurora/schema/json.d) maps FastjsonD values to D types and implements serialization. Struct decoding currently catches field conversion failures and leaves defaults. Integer narrowing and borrowed string fields need explicit care. It is not strict typed input validation.
 
-[schema/validation.d](../source/aurora/schema/validation.d) provides UDA-based validation. The distinct [validation middleware](../source/aurora/web/middleware/validation.d) uses `std.json` and a different mapper; it does not automatically enforce those UDAs and exposes mapped data through `onValidated`. Its exception scope includes `next()`, so downstream exceptions can become 400 responses. Three exported exception classes share `ValidationException`; qualify the module when needed.
+[schema/validation.d](../source/aurora/schema/validation.d) provides UDA-based validation. The distinct [validation middleware](../source/aurora/web/middleware/validation.d) uses `std.json` and a different mapper; it does not automatically enforce those UDAs and exposes mapped data through `onValidated`. An empty body, JSON syntax error or schema mismatch returns 400 with a JSON object containing `error` and `status`. After successful mapping, errors raised by `onValidated` or downstream code follow normal App exception handling, even if they are themselves validation exceptions. Register a typed handler for application-specific decisions; otherwise the standard fallback is 500. Three exported exception classes share `ValidationException`; qualify the module when needed.
 
 These paths are not a unified automatic binding/normalization/validation contract. Their consolidation is an open design question, not approval for a new subsystem or permissive silent coercion.
 

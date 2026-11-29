@@ -8,13 +8,12 @@
  * - Returns 400 on validation error
  * - Supports JSON
  * - Custom error messages
- * - Stores validated data in context
+ * - Passes mapped values to an optional callback
  */
 module aurora.web.middleware.validation;
 
 import aurora.web.middleware.chain : NextFunction, Middleware;
 import aurora.web.context;
-import aurora.http;
 import std.json : JSONValue, JSONType, parseJSON, JSONException;
 
 /**
@@ -32,70 +31,50 @@ class ValidationMiddleware(Schema)
      */
     void handle(Context ctx, scope NextFunction next)
     {
+        if (ctx.request is null)
+        {
+            sendValidationError(ctx, "Request is null");
+            return;
+        }
+        auto body = ctx.request.body;
+        if (!body.length)
+        {
+            sendValidationError(ctx, "Request body is empty");
+            return;
+        }
+
+        Schema validated;
         try
         {
-            // Check for null request
-            if (ctx.request is null)
-            {
-                sendValidationError(ctx, "Request is null");
-                return;
-            }
-            
-            // Parse request body as JSON
-            auto bodyStr = ctx.request.body;
-            
-            // Handle empty body
-            if (bodyStr.length == 0)
-            {
-                sendValidationError(ctx, "Request body is empty");
-                return;
-            }
-            
-            // Parse JSON
-            auto jsonData = parseJSON(bodyStr);
-            
-            // Validate against schema
-            Schema validated = validateJSON!Schema(jsonData);
-            
-            // Call callback if set (alternative to storage)
-            if (onValidated !is null)
-            {
-                onValidated(validated);
-            }
-            
-            // Call next middleware/handler
-            next();
+            auto json = parseJSON(body);
+            readFields(json, validated);
         }
         catch (JSONException e)
         {
             sendValidationError(ctx, "Invalid JSON: " ~ e.msg);
+            return;
         }
         catch (ValidationException e)
         {
             sendValidationError(ctx, e.msg);
+            return;
         }
         catch (Exception e)
         {
             sendValidationError(ctx, errorMessage ~ ": " ~ e.msg);
+            return;
         }
+
+        if (onValidated !is null) onValidated(validated);
+        next();
     }
-    
-    private:
-    
-    /**
-     * Send validation error response
-     */
-    void sendValidationError(Context ctx, string message)
+
+    private void sendValidationError(ref Context ctx, string message)
     {
-        if (!ctx.response) return;
-        
+        if (ctx.response is null) return;
+        static struct InputError { string error; int status; }
         ctx.response.setStatus(400);
-        
-        // Create JSON error response
-        import std.format : format;
-        string errorJson = format(`{"error":"%s","status":400}`, message);
-        ctx.response.setBody(errorJson);
-        ctx.response.setHeader("Content-Type", "application/json");
+        ctx.json(InputError(message, 400));
     }
 }
 
@@ -115,11 +94,16 @@ class ValidationException : Exception
  */
 Schema validateJSON(Schema)(ref const JSONValue json)
 {
+    Schema result;
+    readFields(json, result);
+    return result;
+}
+
+private void readFields(Schema)(ref const JSONValue json, ref Schema result)
+{
     import std.traits : Fields, FieldNameTuple;
     import std.conv : to;
-    
-    Schema result;
-    
+
     // Validate object type
     if (json.type != JSONType.object)
     {
@@ -213,8 +197,6 @@ Schema validateJSON(Schema)(ref const JSONValue json)
             }
         }
     }
-    
-    return result;
 }
 
 /**

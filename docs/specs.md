@@ -46,7 +46,7 @@ The selected Wire revision gives each live request wrapper an exclusive parser l
 
 `ServerConfig` in [server.d](../source/aurora/runtime/server.d) is the runtime configuration authority; the separate configuration package maps file/environment data. Source is authoritative for fields/defaults. `App` has stored configuration and constructs its private Server in `listen`, which limits composition with helpers requiring an existing Server.
 
-Router dispatch catches exceptions, invokes configured handlers, and falls back to 500. Some inner I/O paths suppress exceptions; validation middleware can convert a downstream exception into 400. Error APIs are not yet one consistent model. Status codes alone do not establish correct framing, headers or classification.
+Router dispatch catches exceptions, invokes configured handlers, and falls back to 500. Only the input phase of the validation middleware converts failures into 400. The mapped-value callback and downstream endpoint execute outside that boundary. Some inner I/O paths still suppress exceptions. Error APIs are not yet one consistent model. Status codes alone do not establish correct framing, headers or classification.
 
 Empty global middleware skips pipeline execution, but this is only one optional cost. Hooks, Context/response construction, counters, JSON, tracing, logging, WebSocket code presence, binary/build costs and feature-enabled contention need separate evidence. `Noop` is not proof of zero construction work.
 

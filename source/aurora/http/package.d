@@ -144,7 +144,8 @@ struct HTTPRequest
     string body()
     {
         if (!valid) return "";
-        return wrapper.getBody().toString();
+        const view = wrapper.getBody();
+        return view.empty ? "" : view.toString();
     }
 
     /**
