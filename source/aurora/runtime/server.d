@@ -1373,14 +1373,9 @@ final class Server
         return atomicLoad(activeConnections);
     }
     
-    /// Get total requests processed
+    /// Complete requests counted by processConnection, before in-flight admission and dispatch.
     ulong getRequests() @safe nothrow
     {
-        static if (USE_WORKER_POOL)
-        {
-            if (workerPool !is null)
-                return workerPool.getTotalRequests();
-        }
         return atomicLoad(totalRequests);
     }
     

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+from http.client import HTTPConnection
 import json
 from pathlib import Path
 import socket
@@ -119,6 +120,27 @@ def probe_validation(port: int) -> None:
         assert b"x-endpoint" not in headers, headers
 
 
+def probe_request_count(port: int) -> None:
+    with contextlib.closing(HTTPConnection("127.0.0.1", port, timeout=2)) as conn:
+        conn.connect()
+        peer = conn.sock
+
+        def get(target: str, expected_status: int) -> bytes:
+            conn.request("GET", target)
+            response = conn.getresponse()
+            body = response.read()
+            assert response.status == expected_status, (target, response.status, body)
+            assert conn.sock is peer, "connection was not reused"
+            return body
+
+        before = int(get("/request-count", 200))
+        get("/ok", 200)
+        get("/missing", 404)
+        get("/boom", 418)
+        after = int(get("/request-count", 200))
+        assert after == before + 4, (before, after)
+
+
 def probe(port: int) -> None:
     status, headers, body = request(port, "GET", "/ok")
     assert (status, body) == (200, b"ok"), (status, headers, body)
@@ -183,7 +205,8 @@ if __name__ == "__main__":
             with server(binary, workers) as port:
                 probe(port)
                 probe_validation(port)
-            print(f"PASS middleware socket contract (19 routing + 7 validation cases, workers={workers})", flush=True)
+                probe_request_count(port)
+            print(f"PASS socket contract (19 routing + 7 validation cases + 5 request-count reads/requests, workers={workers})", flush=True)
     except (AssertionError, OSError) as error:
         print(f"FAIL middleware socket contract: {error!r}", flush=True)
         sys.exit(1)
