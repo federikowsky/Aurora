@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that Server's low-level RequestHandler emits its ResponseBuffer."""
+"""Check low-level responses and HTTP event counters through a real Server."""
 import contextlib
 from pathlib import Path
 import socket
@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from http_framing_probe import receive_response
 
 
 def wait_for(predicate, message):
@@ -19,14 +21,14 @@ def wait_for(predicate, message):
 
 
 @contextlib.contextmanager
-def server(binary):
+def server(binary, workers):
     with tempfile.TemporaryDirectory(prefix="aurora-simple-handler-") as tmp:
         directory = Path(tmp)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         with (directory / "server.log").open("wb") as log:
-            process = subprocess.Popen([binary, str(port), tmp], stdout=log, stderr=log)
+            process = subprocess.Popen([binary, str(port), tmp, str(workers)], stdout=log, stderr=log)
             try:
                 def ready():
                     if process.poll() is not None:
@@ -51,29 +53,68 @@ def server(binary):
                 assert (directory / "stopped").exists(), "Server.run() did not return"
 
 
-def probe(port):
-    with socket.create_connection(("127.0.0.1", port), 5) as peer, peer.makefile("rb") as reader:
-        peer.settimeout(1)
-        peer.sendall(
-            b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-        )
-        status = reader.readline()
-        assert status.startswith(b"HTTP/1.1 200 "), status
-        headers = {}
-        while (line := reader.readline()) != b"\r\n":
-            assert line, "EOF before response headers"
-            name, value = line.split(b":", 1)
-            headers[name.lower()] = value.strip()
-        body = reader.read(int(headers[b"content-length"]))
-        assert body == b"simple handler", body
+def request(port, raw, expected):
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as peer:
+        peer.sendall(raw)
+        response = receive_response(peer)
+    header, body = response.split(b"\r\n\r\n", 1)
+    assert int(header.split(b" ", 2)[1]) == expected, header
+    return body
+
+
+def get(path):
+    return b"GET " + path + b" HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+
+
+def probe(port, workers):
+    assert request(port, get(b"/"), 200) == b"simple handler"
+
+    def snapshot():
+        return tuple(map(int, request(port, get(b"/stats"), 200).split()))
+
+    previous = snapshot()
+    failures = []
+
+    def after(event, expected):
+        nonlocal previous
+        current = snapshot()
+        delta = tuple(b - a for a, b in zip(previous, current))
+        previous = current
+        # The snapshot is itself a parsed request.
+        if delta != expected:
+            failures.append(f"{event}: {delta} != {expected}")
+        print(f"workers={workers} {event}: {delta}", flush=True)
+
+    def await_close(data=b"", *, half_close=False):
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as peer:
+            if data:
+                peer.sendall(data)
+            if half_close:
+                peer.shutdown(socket.SHUT_WR)
+            assert peer.recv(1) == b"", "expected EOF without an HTTP response"
+
+    request(port, b"GET / HTTP/1.1\r\nHost: localhost\r\nX-Note: " + b"a"*192 + b"\r\n\r\n", 431)
+    after("header limit", (1, 1, 0, 0, 0))
+    request(port, b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nhello", 413)
+    after("body limit", (1, 0, 1, 0, 0))
+    partial = b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\nx"
+    await_close(partial)
+    after("partial read deadline", (1, 0, 0, 1, 0))
+    await_close(partial, half_close=True)
+    after("partial EOF", (1, 0, 0, 0, 1))
+    await_close()
+    after("idle deadline", (1, 0, 0, 0, 0))
+    assert request(port, get(b"/error"), 500) == b"application response"
+    after("application 500", (2, 0, 0, 0, 0))
+    return failures
 
 
 if __name__ == "__main__":
     binary = str(Path(sys.argv[1]).resolve())
-    try:
-        with server(binary) as port:
-            probe(port)
-        print("PASS low-level RequestHandler response", flush=True)
-    except (AssertionError, OSError) as error:
-        print(f"FAIL low-level RequestHandler response: {error!r}", flush=True)
-        sys.exit(1)
+    failures = []
+    for workers in (1, 2):
+        with server(binary, workers) as port:
+            failures.extend(f"workers={workers} {f}" for f in probe(port, workers))
+    if failures:
+        raise AssertionError("; ".join(failures))
+    print("PASS low-level response and HTTP event counters (1/2 workers)", flush=True)

@@ -17,7 +17,7 @@ module aurora.runtime.server;
 // ============================================================================
 
 // vibe-core networking
-import vibe.core.net : listenTCP, TCPListener, TCPConnection, TCPListenOptions;
+import vibe.core.net : listenTCP, TCPListener, TCPConnection, TCPListenOptions, WaitForDataStatus;
 import vibe.core.core : runTask, runEventLoop, exitEventLoop, yield,
                         createLeanTimer, Timer;
 import vibe.core.task : Task, InterruptException;
@@ -1014,7 +1014,7 @@ final class Server
         }
         
         // Stats (thread-safe) - used in single-listener mode
-        // In multi-worker mode, stats are aggregated from WorkerPool
+        // HTTP events belong to the Server in both listener modes.
         shared ulong totalConnections;
         shared ulong activeConnections;
         shared ulong totalRequests;
@@ -1348,7 +1348,7 @@ final class Server
     
     // ========================================
     // STATS (unchanged API)
-    // Stats are aggregated from WorkerPool on Linux, local on macOS
+    // Connection observations can include the worker listeners; HTTP events are server-wide.
     // ========================================
     
     /// Get total connections accepted
@@ -1379,50 +1379,36 @@ final class Server
         return atomicLoad(totalRequests);
     }
     
-    /// Get total errors
+    /// Recorded HTTP runtime failures plus worker-listener failures; not an HTTP status count.
     ulong getErrors() @safe nothrow
     {
+        auto errors = atomicLoad(totalErrors);
         static if (USE_WORKER_POOL)
         {
             if (workerPool !is null)
-                return workerPool.getTotalErrors();
+                errors += workerPool.getTotalErrors();
         }
-        return atomicLoad(totalErrors);
+        return errors;
     }
-    
-    /// Get rejected requests (header too large)
+
+    /// Requests rejected because their header section exceeded the configured limit.
     ulong getRejectedHeadersTooLarge() @safe nothrow
     {
-        static if (USE_WORKER_POOL)
-        {
-            if (workerPool !is null)
-                return workerPool.getRejectedHeadersTooLarge();
-        }
         return atomicLoad(rejectedHeadersTooLarge);
     }
-    
-    /// Get rejected requests (body too large)
+
+    /// Requests rejected because their body exceeded the configured limit.
     ulong getRejectedBodyTooLarge() @safe nothrow
     {
-        static if (USE_WORKER_POOL)
-        {
-            if (workerPool !is null)
-                return workerPool.getRejectedBodyTooLarge();
-        }
         return atomicLoad(rejectedBodyTooLarge);
     }
-    
-    /// Get rejected requests (timeout)
+
+    /// Incomplete request read deadlines and recorded response write deadlines.
     ulong getRejectedTimeout() @safe nothrow
     {
-        static if (USE_WORKER_POOL)
-        {
-            if (workerPool !is null)
-                return workerPool.getRejectedTimeout();
-        }
         return atomicLoad(rejectedTimeout);
     }
-    
+
     /// Get rejected during shutdown
     ulong getRejectedDuringShutdown() @safe nothrow
     {
@@ -1788,29 +1774,23 @@ final class Server
                     buffer = newBuf;
                 }
 
-                ubyte[] chunk;
                 try
                 {
-                    chunk = cast(ubyte[])conn.peek();
-
-                    if (chunk.length == 0)
+                    auto chunk = conn.peek();
+                    if (!chunk.length)
                     {
-                        if (conn.empty)
+                        final switch (conn.waitForDataEx(conn.readTimeout))
                         {
-                            if (buffered == 0)
+                            case WaitForDataStatus.dataAvailable:
+                                chunk = conn.peek();
+                                break;
+                            case WaitForDataStatus.noMoreData:
+                                if (buffered) atomicOp!"+="(totalErrors, 1);
                                 return;
-                            atomicOp!"+="(totalErrors, 1);
-                            return;
-                        }
-
-                        if (!conn.waitForData())
-                        {
-                            if (buffered == 0)
+                            case WaitForDataStatus.timeout:
+                                if (buffered) atomicOp!"+="(rejectedTimeout, 1);
                                 return;
-                            atomicOp!"+="(rejectedTimeout, 1);
-                            return;
                         }
-                        continue readLoop;
                     }
 
                     auto toCopy = min(chunk.length, buffer.length - buffered);

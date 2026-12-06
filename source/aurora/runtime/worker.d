@@ -59,11 +59,7 @@ struct WorkerState
     
     // Stats (atomic for thread-safety)
     shared ulong connections;
-    shared ulong requests;
     shared ulong errors;
-    shared ulong rejectedHeader;
-    shared ulong rejectedBody;
-    shared ulong rejectedTimeout;
     shared ulong activeConnections;
 }
 
@@ -115,11 +111,7 @@ final class WorkerPool
             atomicStore(state.running, false);
             atomicStore(state.shouldStop, false);
             atomicStore(state.connections, 0UL);
-            atomicStore(state.requests, 0UL);
             atomicStore(state.errors, 0UL);
-            atomicStore(state.rejectedHeader, 0UL);
-            atomicStore(state.rejectedBody, 0UL);
-            atomicStore(state.rejectedTimeout, 0UL);
             atomicStore(state.activeConnections, 0UL);
         }
         
@@ -204,14 +196,6 @@ final class WorkerPool
         return total;
     }
     
-    ulong getTotalRequests() @safe nothrow
-    {
-        ulong total = 0;
-        foreach (ref state; workerStates)
-            total += atomicLoad(state.requests);
-        return total;
-    }
-    
     ulong getTotalErrors() @safe nothrow
     {
         ulong total = 0;
@@ -225,30 +209,6 @@ final class WorkerPool
         ulong total = 0;
         foreach (ref state; workerStates)
             total += atomicLoad(state.activeConnections);
-        return total;
-    }
-    
-    ulong getRejectedHeadersTooLarge() @safe nothrow
-    {
-        ulong total = 0;
-        foreach (ref state; workerStates)
-            total += atomicLoad(state.rejectedHeader);
-        return total;
-    }
-    
-    ulong getRejectedBodyTooLarge() @safe nothrow
-    {
-        ulong total = 0;
-        foreach (ref state; workerStates)
-            total += atomicLoad(state.rejectedBody);
-        return total;
-    }
-    
-    ulong getRejectedTimeout() @safe nothrow
-    {
-        ulong total = 0;
-        foreach (ref state; workerStates)
-            total += atomicLoad(state.rejectedTimeout);
         return total;
     }
     
