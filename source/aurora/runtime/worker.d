@@ -42,6 +42,7 @@ version(HasReusePort):
 import vibe.core.net : listenTCP, TCPListener, TCPConnection, TCPListenOptions;
 import vibe.core.core : runEventLoop, exitEventLoop, runWorkerTaskH, runWorkerTaskDist, yield;
 import vibe.core.task : Task;
+import vibe.core.sync : ManualEvent, createSharedManualEvent;
 
 import core.atomic;
 import core.thread : Thread;
@@ -80,6 +81,7 @@ final class WorkerPool
         shared(WorkerState)[] workerStates;
         shared bool poolRunning;
         shared bool poolShuttingDown;
+        shared(ManualEvent) stopNotice;
         
         // Config copied from server
         ushort port;
@@ -102,6 +104,7 @@ final class WorkerPool
         this.port = port;
         this.host = host;
         this.connectionHandler = handler;
+        stopNotice = createSharedManualEvent();
         
         // Allocate worker states
         workerStates.length = numWorkers;
@@ -157,6 +160,7 @@ final class WorkerPool
             atomicStore(state.shouldStop, true);
         }
         
+        stopNotice.emit();
         atomicStore(poolRunning, false);
     }
     
@@ -268,22 +272,13 @@ final class WorkerPool
                 TCPListenOptions.reusePort | TCPListenOptions.reuseAddress
             );
             
-            // Store listener reference for cleanup
-            // Note: The worker thread's event loop is already running 
-            // (managed by vibe-core). We just need to keep the listener alive.
-            // The listener will receive connections via the worker thread's event loop.
-            
-            // Wait for shutdown signal by polling
-            while (!atomicLoad(state.shouldStop) && !atomicLoad(pool.poolShuttingDown))
+            // Park only the listener-owning fiber; the event loop still serves sockets.
+            // Snapshot before testing stop so a concurrent broadcast cannot be lost.
+            const generation = pool.stopNotice.emitCount;
+            if (!atomicLoad(state.shouldStop) && !atomicLoad(pool.poolShuttingDown))
             {
-                try 
-                {
-                    yield();  // Give control back to the event loop
-                }
-                catch (Exception) 
-                {
-                    break;
-                }
+                try { pool.stopNotice.wait(generation); }
+                catch (Exception) { /* interrupted: close the listener below */ }
             }
         }
         catch (Exception e)

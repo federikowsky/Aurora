@@ -32,6 +32,8 @@ Inline group definitions use a router with local paths, including explicit HTTP 
 
 No component is declared optimal merely because it exists. No new subsystem split is approved by this map. A future input-processing boundary must be justified by real journeys and explicit semantics, including failures and inspectability.
 
+The listener-owning fiber parks on one shared vibe-core manual event per pool. The event loop continues accepting connections. Stop broadcasts after publishing the stop flags; taking the event generation before reading those flags also handles a stop concurrent with listener setup. Timed join remains separate.
+
 The receive loop uses vibe-core's timed `waitForDataEx` only when `peek()` has no buffered bytes. New data resumes framing; EOF and timeout are distinct terminal results. `Server` reads its own HTTP counters on both listener paths. The multi-worker pool only supplies listener/connection observations; `Server.getErrors()` includes its listener failures as well as recorded HTTP runtime failures.
 
 ## Ownership and data lifetime
