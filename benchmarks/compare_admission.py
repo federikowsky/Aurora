@@ -19,6 +19,38 @@ import sys
 import time
 
 
+def listener_pollsets(pid, port):
+    """Linux-only observation, outside measured traffic. Missing proc data is unknown."""
+    root = Path("/proc") / str(pid)
+    try:
+        inodes = set()
+        for name in ("tcp", "tcp6"):
+            table = root / "net" / name
+            if table.exists():
+                for line in table.read_text().splitlines()[1:]:
+                    fields = line.split()
+                    if fields[1].endswith(f":{port:04X}") and fields[3] == "0A":
+                        inodes.add(f"socket:[{fields[9]}]")
+        links = {}
+        for fd in (root / "fd").iterdir():
+            try:
+                links[fd.name] = os.readlink(fd)
+            except FileNotFoundError:
+                continue
+        listeners = {fd for fd, target in links.items() if target in inodes}
+        groups = []
+        for fd, target in links.items():
+            if target == "anon_inode:[eventpoll]":
+                info = (root / "fdinfo" / fd).read_text()
+                members = listeners.intersection(re.findall(r"^tfd:\s*(\d+)", info, re.M))
+                if members:
+                    groups.append(sorted(members))
+        return {"listeners": sorted(listeners), "epoll_sets": groups,
+                "complete": bool(listeners) and set().union(*map(set, groups)) == listeners}
+    except (OSError, IndexError):
+        return None
+
+
 def parse_wrk(text):
     requests = re.search(r"(\d+) requests in", text)
     rate = re.search(r"Requests/sec:\s+([\d.]+)", text)
@@ -125,6 +157,7 @@ end
                         else:
                             assert body == (payload or b"Hello, World!")
                         c.close()
+                        pollsets = listener_pollsets(process.pid, 8080)
                         for duration, phase in ((2, "warmup"), (5, "measure")):
                             script = args.output / ("echo.lua" if payload else "latency.lua")
                             load_cmd = ["taskset", "-c", args.client_cpus, str(args.wrk),
@@ -153,7 +186,7 @@ end
                     assert cpu > 0, "invalid server CPU accounting"
                     eligible = all(x["eligible"] for x in samples)
                     row = dict(block=block, label=label, route=route, command=cmd,
-                               samples=samples, cpu_s=cpu, requests_including_control=count,
+                               samples=samples, listener_pollsets=pollsets, cpu_s=cpu, requests_including_control=count,
                                eligible=eligible,
                                cpu_us_per_request=cpu * 1e6 / count if eligible else None,
                                maxrss_kib=usage.ru_maxrss,

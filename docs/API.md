@@ -16,6 +16,8 @@ app.get("/users/:id", (ref Context ctx) {
 
 For endpoints with a shared prefix or policy, use [a group](#middleware-and-policies). To start serving, call `app.listen(port)`; register a startup callback separately with `app.onStart(hook)` if needed. Automatic binding to a domain-typed handler is not implemented.
 
+`onStart` is a setup hook, before socket binding; it is not a readiness notification. Stopping in that hook skips binding. On the reuse-port worker path, a failed bind makes `App.listen()` / `Server.run()` throw to the caller after cleanup; a successfully run setup gets its stop hook. The same App may then be started again. `App.stop()` is immediate: an HTTP handler can request shutdown, but delivery of an in-progress response is not a drain guarantee.
+
 ## Request data and lifetime
 
 [Context](../source/aurora/web/context.d) gives access to `request`, `response`, `params` and request-local storage. Query/body access belongs to [HTTPRequest](../source/aurora/http/package.d), not fictional `ctx.query`/`ctx.body` getters. Raw accessor views are borrowed; convenience accessors can copy/allocate. Neither a `Context` copy nor a raw view extends the backing buffer's lifetime. Make an explicitly owned copy when data must outlive dispatch.

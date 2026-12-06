@@ -202,6 +202,14 @@ jobs:
             python3 tests/integration/http_admission_probe.py ./tests/integration/aurora_admission_probe_server 2>&1 | tee "artifacts/ci/admission-$build.log"
           done
 
+      - name: Check listener startup, retry and stop in debug and release
+        run: |
+          set -eo pipefail
+          for build in debug release; do
+            dub build tests/integration/listener_lifecycle_probe_server.d --single --compiler=ldc2 --build="$build" 2>&1 | tee "artifacts/ci/listener-$build-build.log"
+            python3 tests/integration/listener_lifecycle_probe.py ./tests/integration/aurora_listener_lifecycle 2>&1 | tee "artifacts/ci/listener-$build.log"
+          done
+
       - name: Check canonical benchmark configuration
         run: |
           set -o pipefail
