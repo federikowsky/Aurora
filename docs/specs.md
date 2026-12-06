@@ -32,7 +32,7 @@ Inline group definitions use a router with local paths, including explicit HTTP 
 
 No component is declared optimal merely because it exists. No new subsystem split is approved by this map. A future input-processing boundary must be justified by real journeys and explicit semantics, including failures and inspectability.
 
-The listener-owning fiber parks on one shared vibe-core manual event per pool. The event loop continues accepting connections. Stop broadcasts after publishing the stop flags; taking the event generation before reading those flags also handles a stop concurrent with listener setup. Timed join remains separate.
+Workers report their actual bind result before pool startup returns. The final acknowledgment and stop use the same shared vibe-core manual event; listeners check the stop flags after every wake. If any bind fails, the pool stops and joins the tasks it launched, then propagates the first bind error. In steady state the listener-owning fibers stay parked; their event loops continue to serve sockets. A stop request wakes a task on the server's own event loop. A stop during setup does not try to exit a loop that has not started. The existing bounded join for normal shutdown is separate.
 
 The receive loop uses vibe-core's timed `waitForDataEx` only when `peek()` has no buffered bytes. New data resumes framing; EOF and timeout are distinct terminal results. `Server` reads its own HTTP counters on both listener paths. The multi-worker pool only supplies listener/connection observations; `Server.getErrors()` includes its listener failures as well as recorded HTTP runtime failures.
 

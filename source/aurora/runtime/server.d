@@ -18,6 +18,7 @@ module aurora.runtime.server;
 
 // vibe-core networking
 import vibe.core.net : listenTCP, TCPListener, TCPConnection, TCPListenOptions, WaitForDataStatus;
+import vibe.core.sync : ManualEvent, createSharedManualEvent;
 import vibe.core.core : runTask, runEventLoop, exitEventLoop, yield,
                         createLeanTimer, Timer;
 import vibe.core.task : Task, InterruptException;
@@ -1003,6 +1004,7 @@ final class Server
         // State
         shared bool running;
         shared bool shuttingDown;
+        shared(ManualEvent) stopRequested;
         
         // Single-listener mode (macOS/Windows)
         TCPListener listener;
@@ -1068,6 +1070,7 @@ final class Server
     
     private void initStats() @safe nothrow
     {
+        stopRequested = createSharedManualEvent();
         atomicStore(running, false);
         atomicStore(shuttingDown, false);
         atomicStore(totalConnections, 0UL);
@@ -1185,17 +1188,21 @@ final class Server
         // Platform-specific startup
         try
         {
-            static if (USE_WORKER_POOL)
+            // A setup hook may stop the server synchronously.
+            if (atomicLoad(running))
             {
-                // Linux/FreeBSD: Multi-worker mode with SO_REUSEPORT
-                // Each worker thread has its own listener and event loop
-                // Kernel distributes connections across workers
-                runWithWorkerPool(numWorkers);
-            }
-            else
-            {
-                // macOS/Windows: Single event loop with fiber pool
-                runWithSingleListener();
+                static if (USE_WORKER_POOL)
+                {
+                    // Linux/FreeBSD: Multi-worker mode with SO_REUSEPORT
+                    // Each worker thread has its own listener and event loop
+                    // Kernel distributes connections across workers
+                    runWithWorkerPool(numWorkers);
+                }
+                else
+                {
+                    // macOS/Windows: Single event loop with fiber pool
+                    runWithSingleListener();
+                }
             }
         }
         catch (Exception e)
@@ -1234,7 +1241,7 @@ final class Server
             workerPool.start();
             
             // Run main thread's event loop (coordinates workers)
-            runEventLoop();
+            runUntilStopped();
             
             // Cleanup
             if (workerPool !is null)
@@ -1256,7 +1263,7 @@ final class Server
         );
         
         // Run the event loop (blocking)
-        runEventLoop();
+        runUntilStopped();
         
         // Cleanup
         if (listener !is TCPListener.init)
@@ -1266,6 +1273,29 @@ final class Server
         }
     }
     
+    // Only the owner of the event loop may ask it to exit. If stop wins before
+    // entry, there is no loop to interrupt; a stop from another worker wakes
+    // this owner's task. Also retire the task when SIGINT ends the loop.
+    private void runUntilStopped() @trusted
+    {
+        const generation = stopRequested.emitCount;
+        if (!atomicLoad(running)) return;
+        bool inLoop;
+        auto waiter = runTask(() nothrow {
+            try { stopRequested.wait(generation); }
+            catch (Exception) { return; }
+            if (inLoop) exitEventLoop();
+        });
+        if (waiter.running)
+        {
+            inLoop = true;
+            runEventLoop();
+            inLoop = false;
+            waiter.interrupt();
+            waiter.joinUninterruptible();
+        }
+    }
+
     /// Stop the server immediately
     void stop() @trusted nothrow
     {
@@ -1281,15 +1311,8 @@ final class Server
             }
         }
         
-        if (listener !is TCPListener.init)
-        {
-            try { listener.stopListening(); }
-            catch (Exception) {}
-        }
-        
-        // Exit the event loop
-        try { exitEventLoop(); }
-        catch (Exception) {}
+        // A single listener is closed by its owning loop on return.
+        stopRequested.emit();
     }
     
     /// Graceful shutdown - stop accepting, wait for in-flight requests
@@ -1332,8 +1355,7 @@ final class Server
         // Now fully stop
         atomicStore(running, false);
         
-        try { exitEventLoop(); }
-        catch (Exception) {}
+        stopRequested.emit();
     }
     
     // ========================================

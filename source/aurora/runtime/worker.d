@@ -81,7 +81,10 @@ final class WorkerPool
         shared(WorkerState)[] workerStates;
         shared bool poolRunning;
         shared bool poolShuttingDown;
-        shared(ManualEvent) stopNotice;
+        shared(ManualEvent) lifecycle;
+        shared uint pendingBinds;
+        shared uint failedBinds;
+        string firstBindError;
         
         // Config copied from server
         ushort port;
@@ -104,7 +107,7 @@ final class WorkerPool
         this.port = port;
         this.host = host;
         this.connectionHandler = handler;
-        stopNotice = createSharedManualEvent();
+        lifecycle = createSharedManualEvent();
         
         // Allocate worker states
         workerStates.length = numWorkers;
@@ -122,11 +125,19 @@ final class WorkerPool
         atomicStore(poolShuttingDown, false);
     }
     
-    /// Start all workers
+    /// Start all workers and report any bind failure to the caller.
     void start() @trusted
     {
         import std.stdio : writefln;
         
+        atomicStore(pendingBinds, numWorkers);
+        atomicStore(failedBinds, 0u);
+        firstBindError = null;
+        scope(failure)
+        {
+            stop();
+            foreach (ref worker; workers) worker.task.joinUninterruptible();
+        }
         atomicStore(poolRunning, true);
         atomicStore(poolShuttingDown, false);
         
@@ -147,6 +158,24 @@ final class WorkerPool
             if (debugMode)
                 writefln("  Started worker %d", i);
         }
+
+        // All workers acknowledge their real bind. No separate readiness poll or event.
+        while (true)
+        {
+            auto generation = lifecycle.emitCount;
+            if (atomicLoad(pendingBinds) == 0) break;
+            lifecycle.wait(generation);
+        }
+        if (atomicLoad(failedBinds) != 0)
+            throw new Exception(firstBindError);
+    }
+
+    private void acknowledgeBind(Exception error) nothrow
+    {
+        if (error !is null && atomicOp!"+="(failedBinds, 1u) == 1u)
+            firstBindError = error.msg; // single writer, published by the final decrement
+        if (atomicOp!"-="(pendingBinds, 1u) == 0)
+            lifecycle.emit();
     }
     
     /// Stop all workers
@@ -160,7 +189,7 @@ final class WorkerPool
             atomicStore(state.shouldStop, true);
         }
         
-        stopNotice.emit();
+        lifecycle.emit();
         atomicStore(poolRunning, false);
     }
     
@@ -271,22 +300,26 @@ final class WorkerPool
                 pool.host,
                 TCPListenOptions.reusePort | TCPListenOptions.reuseAddress
             );
-            
-            // Park only the listener-owning fiber; the event loop still serves sockets.
-            // Snapshot before testing stop so a concurrent broadcast cannot be lost.
-            const generation = pool.stopNotice.emitCount;
-            if (!atomicLoad(state.shouldStop) && !atomicLoad(pool.poolShuttingDown))
-            {
-                try { pool.stopNotice.wait(generation); }
-                catch (Exception) { /* interrupted: close the listener below */ }
-            }
         }
         catch (Exception e)
         {
-            // Failed to start listener
             atomicOp!"+="(state.errors, 1);
+            pool.acknowledgeBind(e);
+            atomicStore(state.running, false);
+            return;
         }
-        
+
+        pool.acknowledgeBind(null);
+        // Both completion of startup and stop can wake this fiber. Read the
+        // generation first so a stop between reading its flag and waiting is retained.
+        while (true)
+        {
+            const generation = pool.lifecycle.emitCount;
+            if (atomicLoad(state.shouldStop) || atomicLoad(pool.poolShuttingDown)) break;
+            try { pool.lifecycle.wait(generation); }
+            catch (Exception) { break; }
+        }
+
         // Cleanup
         if (listener !is TCPListener.init)
         {

@@ -30,6 +30,7 @@ Unit selection excludes `tests/stress/*`, `tests/realworld/*` and the standalone
 
 ## Additional suites
 
+- Listener lifecycle: build `tests/integration/listener_lifecycle_probe_server.d` with the usual single-file debug/release options and run `python3 tests/integration/listener_lifecycle_probe.py ./tests/integration/aurora_listener_lifecycle`. On loopback, one/two workers stop immediately in a setup hook on a reserved port, stop from a timer, report a real occupied-port bind failure, retry on the same App after release, stop from a worker handler, and finish a valid response while a worker requests graceful shutdown. The probe checks hook counts, process exit, response on retry and the reported endpoint.
 - Idle listeners: `python3 tests/integration/benchmark_config_probe.py ./benchmarks/aurora_benchmark` checks the canonical server with one/two workers, a correct TCP response on each side of an idle interval, and normal shutdown. On Linux it reads process user+system ticks over 1.25 s; the coarse gate is <0.25 of one CPU. It does not measure throughput or energy.
 - Admission: build `tests/integration/admission_probe_server.d` with the same single-file DUB options as the protocol fixture, then run `python3 tests/integration/http_admission_probe.py ./tests/integration/aurora_admission_probe_server`. CI runs debug/release. Twelve scenarios per build cover one/two workers, limits 0/1/2, bursts, exceptions, write-timeout cleanup, pipelining and keep-alive. Two-worker mode does not force socket placement on separate workers.
 
