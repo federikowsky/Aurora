@@ -4,7 +4,7 @@
  * Architecture: vibe-core fiber pool with async I/O
  * 
  * Platform-specific optimizations:
- * - Linux/FreeBSD: SO_REUSEPORT with N worker threads (kernel load balancing)
+ * - Linux/FreeBSD: SO_REUSEPORT with N listener tasks (kernel load balancing)
  * - macOS/Windows: Single event loop with fiber pool
  *
  * All platforms use non-blocking I/O with fiber scheduling for high concurrency.
@@ -1165,7 +1165,6 @@ final class Server
             writefln("║  Workers: %-27d ║", numWorkers);
             static if (USE_WORKER_POOL) {
                 writeln("║  Mode:    Multi-worker (reusePort)     ║");
-                writefln("║  Threads: %-27d ║", numWorkers);
             } else {
                 writeln("║  Mode:    Single-listener (fiber pool) ║");
             }
@@ -1194,7 +1193,7 @@ final class Server
                 static if (USE_WORKER_POOL)
                 {
                     // Linux/FreeBSD: Multi-worker mode with SO_REUSEPORT
-                    // Each worker thread has its own listener and event loop
+                    // Each task owns a listener; its serving loop is chosen by vibe-core.
                     // Kernel distributes connections across workers
                     runWithWorkerPool(numWorkers);
                 }

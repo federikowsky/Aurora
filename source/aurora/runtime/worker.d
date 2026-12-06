@@ -1,29 +1,9 @@
 /**
- * Aurora Worker Thread Management
+ * Aurora listener tasks for the SO_REUSEPORT worker path.
  *
- * Implements multi-worker architecture for Linux/FreeBSD using SO_REUSEPORT.
- * Each worker runs in its own OS thread with its own event loop.
- * The kernel distributes incoming connections across workers.
- *
- * Architecture:
- * ```
- *         ┌──────────────────────────────────────┐
- *         │             OS Kernel                │
- *         │    (SO_REUSEPORT load balancing)     │
- *         │         Port 8080                    │
- *         └──────────────────────────────────────┘
- *                    ↑ ↑ ↑ ↑ ↑
- *                    │ │ │ │ │  Kernel distributes connections
- *         ┌──────────┴─┴─┴─┴─┴──────────┐
- *         ▼          ▼     ▼            ▼
- *     ┌────────┐ ┌────────┐  ...  ┌────────┐
- *     │Worker 0│ │Worker 1│       │Worker N│
- *     │        │ │        │       │        │
- *     │listener│ │listener│       │listener│
- *     │evtLoop │ │evtLoop │       │evtLoop │
- *     │Thread 0│ │Thread 1│       │Thread N│
- *     └────────┘ └────────┘       └────────┘
- * ```
+ * Each task owns a listening socket. The kernel selects a socket for each
+ * connection; vibe-core schedules the listener tasks on its worker pool.
+ * Configuring N listeners does not reserve N threads or distinct event loops.
  */
 module aurora.runtime.worker;
 
@@ -51,7 +31,7 @@ import core.time : Duration;
 
 import std.parallelism : totalCPUs;
 
-/// Worker thread state
+/// Listener task state
 struct WorkerState
 {
     uint id;
@@ -64,7 +44,7 @@ struct WorkerState
     shared ulong activeConnections;
 }
 
-/// Worker thread handle
+/// Listener task handle
 struct WorkerHandle
 {
     uint id;
@@ -141,7 +121,7 @@ final class WorkerPool
         atomicStore(poolRunning, true);
         atomicStore(poolShuttingDown, false);
         
-        // Launch worker tasks (each will run in its own thread via vibe-core)
+        // Schedule the listener tasks on the vibe-core worker pool.
         foreach (i, ref state; workerStates)
         {
             auto handle = WorkerHandle();
