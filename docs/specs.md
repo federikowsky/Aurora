@@ -19,7 +19,7 @@ Inline group definitions use a router with local paths, including explicit HTTP 
 | Owner | Actual responsibility / boundary | Cost or unresolved contract |
 |---|---|---|
 | Aurora App/Router | Registration, selection, parameters, one App boundary and registration-time binding of group/leaf policies | Runtime trie child search; each matched leaf still contains a single handler |
-| Aurora Server/WorkerPool | Connection lifecycle, message framing, dispatch, deadlines, admission, worker coordination | Server-wide request reservation; duplicated metrics/state and broader shutdown remain open |
+| Aurora Server/WorkerPool | Connection lifecycle, message framing, dispatch, deadlines, admission, worker coordination | Server-wide request reservation; Server owns HTTP event counters; worker startup and shutdown remain separate lifecycle concerns |
 | Wire | Native HTTP field parser and D request wrapper | Live wrappers own independent parsers; field views still borrow the caller's input buffer |
 | Aurora HTTP/Context | Request conveniences, authoritative buffered response representation, per-request application access | Convenience accessors can copy/allocate; repeated response fields are not representable |
 | Aurora low-level RequestHandler | Borrowed parsed request and borrowed `ref ResponseBuffer` for a complete immediate response | Legacy compatibility surface; response storage is allocated when written and cannot escape the call |
@@ -31,6 +31,8 @@ Inline group definitions use a router with local paths, including explicit HTTP 
 | C/C++ runtime / OS | Native dependency allocation, socket/kernel I/O | Native bytes, syscall and CPU costs must be included in end-to-end profiles |
 
 No component is declared optimal merely because it exists. No new subsystem split is approved by this map. A future input-processing boundary must be justified by real journeys and explicit semantics, including failures and inspectability.
+
+The receive loop uses vibe-core's timed `waitForDataEx` only when `peek()` has no buffered bytes. New data resumes framing; EOF and timeout are distinct terminal results. `Server` reads its own HTTP counters on both listener paths. The multi-worker pool only supplies listener/connection observations; `Server.getErrors()` includes its listener failures as well as recorded HTTP runtime failures.
 
 ## Ownership and data lifetime
 
