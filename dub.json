@@ -109,10 +109,6 @@
             "mainSourceFile": "examples/unified_test.d",
             "sourcePaths": [
                 "source"
-            ],
-            "importPaths": [
-                "source",
-                "/Users/federicofilippi/Desktop/D/Wire/source"
             ]
         },
         {
@@ -122,10 +118,6 @@
             "mainSourceFile": "examples/mt_test.d",
             "sourcePaths": [
                 "source"
-            ],
-            "importPaths": [
-                "source",
-                "/Users/federicofilippi/Desktop/D/Wire/source"
             ]
         },
         {
@@ -142,8 +134,7 @@
             "targetType": "executable",
             "targetName": "fiber_test",
             "mainSourceFile": "tests/integration/fiber_server_test.d",
-            "sourcePaths": ["source"],
-            "importPaths": ["source", "lib/wire/source", "lib/fastjsond/source"]
+            "sourcePaths": ["source"]
         }
     ]
 }
