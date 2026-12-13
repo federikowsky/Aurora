@@ -101,3 +101,26 @@ The Linux A/A–A/B harness also records which epoll sets contain the process's 
 The same fixture was extended to include `Server` construction. The [three-revision setup rows](evidence/2026-12-06-runtime-setup.csv) name the source stage (#23, #24, #25), object kind, GC byte totals, collection count and executable SHA-256. Build the final fixture unchanged against all three source revisions; the dependency path alone must refer to the checkout being measured. The original pool-only fixture and output format are preserved [at the #24 merge](https://github.com/federikowsky/Aurora/blob/497c2d03b0b226b0ddea734869577166d7d08f4b/benchmarks/evidence/2026-12-06-pool.d).
 
 The [JSON placement controls](evidence/2026-12-06-listener-placement.csv) were run with the admission harness restricted to `/json`, keeping A1/A2/B, affinity, checks, warm-up and measurement windows. One worker was pinned to CPU 0 (five blocks); two were pinned to CPUs 0,1 (five plus eight blocks). The client used CPUs 2,3. For the two-worker samples, read the listener fds and epoll `tfd` membership outside measured traffic. The current [harness](compare_admission.py) also records that snapshot on every route; absent/incomplete data means unknown. Compare within route and actual placement and keep A/A dispersion and subgroup counts visible.
+
+## Typed JSON input and lifetime (13 December 2026)
+
+The [mapping fixture](evidence/2026-12-13-json/mapping.d), [D-GC/timing rows](evidence/2026-12-13-json/mapping.csv), [verified-response wrk script](evidence/2026-12-13-json/verified.lua) and [socket rows](evidence/2026-12-13-json/socket.csv) cover valid typed **input**. The canonical GET `/json` emits JSON and measures a different workload. Native [FastjsonD controls](https://github.com/federikowsky/Fastjsond/tree/edc162ae372a2e9b78a0ce64e585520cd23d4cb4/benchmarks/evidence/2026-12-13) measure DOM ownership separately.
+
+A1/A2 use `738f89d56a01f2b7952cedf796cd18510ce6d65d` with the candidate's **test fixture only**; B uses tree `0633f907975a5977bc0391e974f56841c9da433e` (PR #26). Copy the same dated driver into both checkouts. Build with LDC 1.42.0 and DUB in release mode. On Linux, run these from each checkout:
+
+```sh
+dub build benchmarks/evidence/2026-12-13-json/mapping.d --single --compiler=ldc2 --build=release
+taskset -c 1 benchmarks/evidence/2026-12-13-json/aurora_typed_mapping_cost --DRT-gcopt=profile:1
+dub build tests/integration/middleware_probe_server.d --single --compiler=ldc2 --build=release
+taskset -c 0 tests/integration/aurora_middleware_probe_server 18080 /tmp 1
+```
+
+With the test server running, use wrk at `a211dd5a7050b1f9e8a9870b95513060e72ac4a0` on separate CPUs. For example:
+
+```sh
+taskset -c 2,3 wrk -t2 -c32 -d3s --latency -s benchmarks/evidence/2026-12-13-json/verified.lua http://127.0.0.1:18080/mapped -- mapped
+```
+
+Start a fresh server for each binary/route, check readiness with GET `/ok`, warm the same route for 1 s with the same command, measure for 3 s, then terminate with SIGINT and check its exit. Repeat for GET `/ok` (pass `ok` to Lua) and POST `/mapped` (pass `mapped`). Both the HTTP status and **every completed response body** must match; socket errors, timeouts, wrong bodies or missing callback counts invalidate the sample. Rotate A1/B/A2, B/A2/A1, A2/A1/B: the first series has three blocks, the independent repeat five. No control/candidate equivalence margin is established. Socket CPU and maximum RSS cover the entire server process, including warm-up and shutdown; they are repeated on both phase rows, not additive.
+
+The D mapper uses 3,000 warm-up and 30,000 checked operations per case, five rotated blocks, D-GC enabled, with collection before timing. `allocatedInCurrentThread` excludes native FastjsonD and socket traffic. Read-only text is now owned; the six-byte string in the fixture costs 16 D-GC B/op instead of borrowing the tape. Do not extrapolate to arbitrary payload sizes or to zero end-to-end allocations.
