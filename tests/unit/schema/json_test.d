@@ -173,3 +173,36 @@ unittest
     // Should throw ParseException when trying to deserialize zipCode as int
     deserializeValue!int(doc.root["zipCode"]).shouldThrow!ParseException;
 }
+
+@("typed decoding distinguishes missing members, invalid values and destination ranges")
+unittest {
+    struct Line { int count = 7; }
+    struct Order { Line line; uint[] widths; }
+    fromJSON!Line(`{"extra":42}`).count.shouldEqual(7);
+    fromJSON!Order(`{"line":{"count":-2147483648},"widths":[0,4294967295]}`)
+        .shouldEqual(Order(Line(int.min), [0u, uint.max]));
+    fromJSON!int("2147483647").shouldEqual(int.max);
+    fromJSON!long("9223372036854775807").shouldEqual(long.max);
+    fromJSON!ulong("18446744073709551615").shouldEqual(ulong.max);
+    foreach (input; [`{"count":"seven"}`, `{"count":null}`, `{"count":2147483648}`,
+                     `{"count":-2147483649}`, `[]`, `null`])
+        fromJSON!Line(input).shouldThrow!ParseException;
+    foreach (input; [`{"line":false}`, `{"line":{"count":false}}`, `{"widths":{}}`,
+                     `{"widths":false}`, `{"widths":[4294967296]}`, `{"widths":[-1]}`])
+        fromJSON!Order(input).shouldThrow!ParseException;
+    fromJSON!float("1e50").shouldThrow!ParseException;
+    fromJSON!float("-1e50").shouldThrow!ParseException;
+    fromJSON!float("1.25").shouldEqual(1.25f);
+}
+@("typed read-only text is owned, including elements nested in a struct")
+unittest {
+    import aurora.schema.json : deserializeValue, parseRaw;
+    struct Labels { const(char)[] title; const(char)[][] tags; }
+    auto doc = parseRaw(`{"title":"first","tags":["one"]}`);
+    auto result = deserializeValue!Labels(doc.root);
+    result.title.shouldEqual("first");
+    result.tags[0].shouldEqual("one");
+    // Establish independence while both owners are live.
+    assert(result.title.ptr != doc.root["title"].getString.ptr);
+    assert(result.tags[0].ptr != doc.root["tags"][0].getString.ptr);
+}

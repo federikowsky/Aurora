@@ -19,7 +19,7 @@ final class ProbeError : Exception
 }
 
 private final class Trace { string value = "G"; }
-private struct Input { string name; }
+private struct Input { string name; int count = 7; }
 
 void main(string[] args)
 {
@@ -129,6 +129,16 @@ void main(string[] args)
 
     app.get("/boom", (ref Context ctx) {
         throw new ProbeError();
+    });
+    app.post("/mapped", (ref Context ctx) {
+        import aurora.schema.json : fromJSON;
+        import aurora.schema.exceptions : ParseException;
+        try {
+            auto value = fromJSON!Input(ctx.request.body);
+            ctx.send(value.count.to!string);
+        } catch (ParseException e) {
+            ctx.status(422).send(e.msg);
+        }
     });
     auto input = new WebMiddleware.ValidationMiddleware!Input;
     input.onValidated = (Input value) {

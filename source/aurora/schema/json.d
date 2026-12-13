@@ -237,7 +237,8 @@ private bool startsWith(string s, string prefix) {
 /**
  * Parse JSON and deserialize to struct.
  *
- * Uses fastjsond (simdjson) for high-performance parsing.
+ * Missing members retain their D initializers; incompatible present values throw
+ * ParseException. String fields in typed results own their text.
  *
  * Example:
  * ---
@@ -255,25 +256,17 @@ T deserialize(T)(const(char)[] jsonString) {
     return deserializeValue!T(doc.root);
 }
 
-/// Deserialize from existing Value (for nested parsing)
+/// Map a live Value to an owned typed result, including read-only string slices.
 T deserializeValue(T)(Value val) {
     static if (is(T == struct)) {
         return deserializeStruct!T(val);
     }
-    else static if (is(T == string)) {
+    else static if (is(T == string) || is(T == const(char)[])) {
         auto result = val.tryString();
-        if (!result.ok) {
-            throw new ParseException("Expected string, got different type: " ~ errorMessage(result.error).idup);
-        }
+        if (!result.ok)
+            throw new ParseException("Expected string: " ~ errorMessage(result.error).idup);
+        // Typed results can outlive the Document. Raw Value access is the borrowing API.
         return result.value.idup;
-    }
-    else static if (is(T == const(char)[])) {
-        // WARNING: Zero-copy, valid only while Document exists
-        auto result = val.tryString();
-        if (!result.ok) {
-            throw new ParseException("Expected string, got different type: " ~ errorMessage(result.error).idup);
-        }
-        return result.value;
     }
     else static if (is(T == bool)) {
         auto result = val.tryBool();
@@ -282,51 +275,32 @@ T deserializeValue(T)(Value val) {
         }
         return result.value;
     }
-    else static if (is(T == int)) {
-        auto result = val.tryInt();
-        if (!result.ok) {
-            throw new ParseException("Expected integer, got different type: " ~ errorMessage(result.error).idup);
+    else static if (is(T == int) || is(T == long) || is(T == uint) || is(T == ulong)) {
+        static if (isUnsigned!T)
+            auto result = val.tryUint();
+        else
+            auto result = val.tryInt();
+        if (!result.ok)
+            throw new ParseException("Expected " ~ T.stringof ~ ": " ~ errorMessage(result.error).idup);
+        const n = result.value;
+        static if (T.sizeof < n.sizeof) {
+            if (n < T.min || n > T.max)
+                throw new ParseException("Integer outside " ~ T.stringof ~ " range");
         }
-        return cast(int) result.value;
+        return cast(T)n;
     }
-    else static if (is(T == uint)) {
-        auto result = val.tryUint();
-        if (!result.ok) {
-            throw new ParseException(
-                "Expected unsigned integer, got different type: " ~ errorMessage(result.error).idup);
-        }
-        return cast(uint) result.value;
-    }
-    else static if (is(T == long)) {
-        auto result = val.tryInt();
-        if (!result.ok) {
-            throw new ParseException("Expected long integer, got different type: " ~ errorMessage(result.error).idup);
-        }
-        return result.value;
-    }
-    else static if (is(T == ulong)) {
-        auto result = val.tryUint();
-        if (!result.ok) {
-            throw new ParseException(
-                "Expected unsigned long integer, got different type: " ~ errorMessage(result.error).idup);
-        }
-        return result.value;
-    }
-    else static if (is(T == float)) {
+    else static if (is(T == float) || is(T == double)) {
         auto result = val.tryDouble();
-        if (!result.ok) {
-            throw new ParseException("Expected float, got different type: " ~ errorMessage(result.error).idup);
+        if (!result.ok)
+            throw new ParseException("Expected number: " ~ errorMessage(result.error).idup);
+        static if (is(T == float)) {
+            if (result.value < -float.max || result.value > float.max)
+                throw new ParseException("Number outside float range");
         }
-        return cast(float) result.value;
-    }
-    else static if (is(T == double)) {
-        auto result = val.tryDouble();
-        if (!result.ok) {
-            throw new ParseException("Expected double, got different type: " ~ errorMessage(result.error).idup);
-        }
-        return result.value;
+        return cast(T) result.value;
     }
     else static if (isArray!T && !is(T == string) && !is(T == const(char)[])) {
+        if (!val.isArray) throw new ParseException("Expected array");
         alias E = typeof(T.init[0]);
         T result;
         auto len = val.length;
@@ -341,27 +315,17 @@ T deserializeValue(T)(Value val) {
 }
 
 private T deserializeStruct(T)(Value val) if (is(T == struct)) {
+    if (!val.isObject) throw new ParseException("Expected object");
     T result;
-    
-    static foreach (fieldName; __traits(allMembers, T)) {{
-        static if (__traits(compiles, __traits(getMember, result, fieldName)) &&
-                   !isCallable!(__traits(getMember, T, fieldName)) &&
-                   fieldName != "Monitor" &&
-                   !fieldName.startsWith("__"))
-        {
-            alias FieldType = typeof(__traits(getMember, T, fieldName));
-            
-            if (val.hasKey(fieldName)) {
-                try {
-                    __traits(getMember, result, fieldName) = 
-                        deserializeValue!FieldType(val[fieldName]);
-                } catch (Exception e) {
-                    // Skip fields that fail to deserialize
-                }
+    static foreach (i, field; FieldNameTuple!T) {
+        if (val.hasKey(field)) {
+            try {
+                result.tupleof[i] = deserializeValue!(typeof(result.tupleof[i]))(val[field]);
+            } catch (ParseException e) {
+                throw new ParseException("Field '" ~ field ~ "': " ~ e.msg);
             }
         }
-    }}
-    
+    }
     return result;
 }
 
@@ -383,7 +347,8 @@ alias fromJSON = deserialize;
  * Parse JSON string and return root Value.
  *
  * WARNING: The returned Document must be kept alive while using Value.
- * Values contain zero-copy references to the original JSON buffer.
+ * String views borrow decoded storage retained by the Document. Read child
+ * handles promptly. Copy text if it must outlive the Document.
  *
  * Example:
  * ---

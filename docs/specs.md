@@ -46,6 +46,8 @@ The selected Wire revision gives each live request wrapper an exclusive parser l
 
 `Context.hijack()` marks its local state and returns a connection wrapper, but outer cleanup still closes the connection after dispatch. The selected Aurora-WebSocket revision closes its owned stream after a completed peer Close or terminal protocol failure; that does not transfer an upgrade beyond handler return. Synchronous use inside a callback is not proof of escaped asynchronous ownership. Server, worker and logger lifecycle ownership must be checked at actual exit paths, not inferred from API names.
 
+The selected FastjsonD parser reuses its native workspace while a live Document retains its own DOM tape. The Aurora typed mapper copies decoded text into its result and rejects incompatible present fields. This is separate from zero-copy access to a raw string during its Document lifetime, and from the `std.json` validation middleware.
+
 ## Configuration, errors and optional work
 
 `ServerConfig` in [server.d](../source/aurora/runtime/server.d) is the runtime configuration authority; the separate configuration package maps file/environment data. Source is authoritative for fields/defaults. `App` has stored configuration and constructs its private Server in `listen`, which limits composition with helpers requiring an existing Server.

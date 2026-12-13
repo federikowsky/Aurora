@@ -109,6 +109,8 @@ def probe_validation(port: int) -> None:
         assert (headers.get(b"x-endpoint") == b"ran") == ran, (outcome, headers)
 
     for payload, reason in (
+        (b'{"count":2147483648}', "outside int range"),
+        (b'{"count":-2147483649}', "outside int range"),
         (b"", "Request body is empty"),
         (b'{"name":1}', "must be string"),
         (br'{"name":"a\q"}', "Invalid JSON:"),
@@ -118,6 +120,17 @@ def probe_validation(port: int) -> None:
         error = json.loads(body)
         assert error["status"] == 400 and reason in error["error"], error
         assert b"x-endpoint" not in headers, headers
+
+    for payload, code, reason in (
+        (b'{"name":"Ada"}', 200, b"7"),
+        (b'{"count":2147483647}', 200, b"2147483647"),
+        (b'{"count":2147483648}', 422, b"count"),
+        (b'{"count":"seven"}', 422, b"count"),
+        (b'[]', 422, b"Expected object"),
+    ):
+        status, _, body = request(port, "POST", "/mapped", payload=payload)
+        assert status == code, (status, body)
+        assert (body == reason if code == 200 else reason in body), body
 
 
 def probe_request_count(port: int) -> None:
@@ -206,7 +219,7 @@ if __name__ == "__main__":
                 probe(port)
                 probe_validation(port)
                 probe_request_count(port)
-            print(f"PASS socket contract (19 routing + 7 validation cases + 5 request-count reads/requests, workers={workers})", flush=True)
+            print(f"PASS socket contract (19 routing + 9 validation + 5 typed mapping cases + 5 request-count reads/requests, workers={workers})", flush=True)
     except (AssertionError, OSError) as error:
         print(f"FAIL middleware socket contract: {error!r}", flush=True)
         sys.exit(1)
