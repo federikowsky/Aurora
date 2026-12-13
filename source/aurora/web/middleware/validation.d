@@ -116,25 +116,10 @@ private void readFields(Schema)(ref const JSONValue json, ref Schema result)
         {
             enum fieldName = FieldNameTuple!Schema[i];
             
-            // Check if field exists in JSON
-            if (fieldName !in json.object)
+            // The result was default-initialized. Only present members override it.
+            if (auto member = fieldName in json.object)
             {
-                // Check if field has default value
-                static if (__traits(compiles, Schema.init.tupleof[i]))
-                {
-                    // Use default value
-                    result.tupleof[i] = Schema.init.tupleof[i];
-                }
-                else
-                {
-                    throw new ValidationException("Missing required field: " ~ fieldName);
-                }
-            }
-            else
-            {
-                // Extract and validate field value
-                auto jsonField = json.object[fieldName];
-                
+                auto jsonField = *member;
                 static if (is(Field == string))
                 {
                     if (jsonField.type != JSONType.string)
@@ -149,7 +134,12 @@ private void readFields(Schema)(ref const JSONValue json, ref Schema result)
                     {
                         throw new ValidationException("Field '" ~ fieldName ~ "' must be integer");
                     }
-                    result.tupleof[i] = cast(Field)jsonField.integer;
+                    const n = jsonField.integer;
+                    static if (is(Field == int)) {
+                        if (n < int.min || n > int.max)
+                            throw new ValidationException("Field '" ~ fieldName ~ "' outside int range");
+                    }
+                    result.tupleof[i] = cast(Field)n;
                 }
                 else static if (is(Field == bool))
                 {
