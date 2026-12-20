@@ -22,7 +22,7 @@
         },
         "fastjsond": {
             "repository": "git+https://github.com/federikowsky/Fastjsond.git",
-            "version": "a07a5e3ad55e90ca8574552706b4c3d41b27a785"
+            "version": "81639fe601f05f4058f69c6b96ff613b464c4679"
         }
     },
     "libs-linux": [
