@@ -130,6 +130,18 @@ void main(string[] args)
     app.get("/boom", (ref Context ctx) {
         throw new ProbeError();
     });
+    app.post("/readings", (ref Context ctx) {
+        import aurora.schema.json : parseRaw;
+        import fastjsond : Value;
+        auto doc = parseRaw(ctx.request.body);
+        Value first;
+        long total;
+        foreach (size_t i, Value reading; doc.root) {
+            if (i == 0) first = reading;
+            total += reading.getInt;
+        }
+        ctx.send(first.getInt.to!string ~ ":" ~ total.to!string);
+    });
     app.post("/mapped", (ref Context ctx) {
         import aurora.schema.json : fromJSON;
         import aurora.schema.exceptions : ParseException;

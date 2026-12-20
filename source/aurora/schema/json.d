@@ -344,7 +344,7 @@ alias fromJSON = deserialize;
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /**
- * Parse JSON string and return root Value.
+ * Parse JSON and return the Document that owns the decoded data.
  *
  * WARNING: The returned Document must be kept alive while using Value.
  * String views borrow decoded storage retained by the Document. Read child

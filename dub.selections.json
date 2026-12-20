@@ -4,7 +4,7 @@
 		"aurora-websocket": {"version":"dacf2f10b0a999d1b373b0b1a16f4c1cd9767bb2","repository":"git+https://github.com/federikowsky/Aurora-WebSocket.git"},
 		"during": "0.3.0",
 		"eventcore": "0.9.39",
-		"fastjsond": {"version":"a07a5e3ad55e90ca8574552706b4c3d41b27a785","repository":"git+https://github.com/federikowsky/Fastjsond.git"},
+		"fastjsond": {"version":"81639fe601f05f4058f69c6b96ff613b464c4679","repository":"git+https://github.com/federikowsky/Fastjsond.git"},
 		"mir-algorithm": "3.22.4",
 		"mir-core": "1.7.4",
 		"silly": "1.1.1",
