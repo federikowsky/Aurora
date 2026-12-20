@@ -1,0 +1,13 @@
+{
+  "name": "placement-replay",
+  "targetType": "executable",
+  "mainSourceFile": "server.d",
+  "sourceFiles": [
+    "server.d"
+  ],
+  "dependencies": {
+    "aurora": {
+      "path": "../../../.."
+    }
+  }
+}

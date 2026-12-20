@@ -1,0 +1,27 @@
+{
+  "fileVersion": 1,
+  "versions": {
+    "aurora-websocket": {
+      "version": "dacf2f10b0a999d1b373b0b1a16f4c1cd9767bb2",
+      "repository": "git+https://github.com/federikowsky/Aurora-WebSocket.git"
+    },
+    "during": "0.6.0",
+    "eventcore": "0.9.41",
+    "fastjsond": {
+      "version": "3ccb67a279184e8b679e71cb30b53e705628d4ff",
+      "repository": "git+https://github.com/federikowsky/Fastjsond.git"
+    },
+    "mir-algorithm": "3.22.5",
+    "mir-core": "1.7.4",
+    "silly": "1.1.1",
+    "stdx-allocator": "2.77.5",
+    "taggedalgebraic": "1.0.1",
+    "unit-threaded": "2.1.9",
+    "vibe-container": "1.7.2",
+    "vibe-core": "2.8.6",
+    "wire": {
+      "version": "6c5965eb71dbe81a9abc74832bf7a8020835ae5b",
+      "repository": "git+https://github.com/federikowsky/Wire.git"
+    }
+  }
+}

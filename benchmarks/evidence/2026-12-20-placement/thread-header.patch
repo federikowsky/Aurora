@@ -1,0 +1,21 @@
+diff --git a/benchmarks/server.d b/benchmarks/server.d
+index d3ad9f4..a5694be 100644
+--- a/benchmarks/server.d
++++ b/benchmarks/server.d
+@@ -36,2 +36,5 @@ import core.time : Duration, msecs;
+-
++
++extern(C) int gettid() nothrow @nogc;
++private string servingTid; // D module TLS, initialized once per serving thread.
++
+ void main(string[] args)
+@@ -49,2 +52,3 @@ void main(string[] args)
+     auto config = ServerConfig.defaults();
++    config.host = "127.0.0.1";
+     config.port = 8080;  // Use 9000 to avoid conflicts
+@@ -64,2 +68,5 @@ void main(string[] args)
+     app.get("/json", (ref Context ctx) {
++        import std.conv : to;
++        if (servingTid is null) servingTid = to!string(gettid());
++        ctx.header("X-Probe-Tid", servingTid);
+         ctx.json(["message": "Hello, World!"]);

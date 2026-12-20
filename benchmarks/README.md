@@ -150,3 +150,25 @@ python3 "$DRV/http_cost.py" "$BASE/tests/integration/aurora_middleware_probe_ser
 ```
 
 The driver rotates three fresh one-worker server processes per block, five blocks; Linux server CPU 4, two wrk threads on CPUs 2,3, 16 keep-alive connections, 1 s warm-up and 2 s measurement per workload. For the control it checks the body of GET `/ok`; for POST `/typed-readings` it checks the status and the ordered weighted sum and length for every completed response. All transport errors and timeouts invalidate the sample. Percentiles are wrk per-window latencies, not a population-wide latency distribution. This short closed-loop experiment does not establish production tail behavior.
+
+## Serving threads and listener placement, 20 December 2026
+
+This Linux diagnostic counts the thread IDs on **correct, completed responses**, not just configured workers, open sockets or runnable threads. A [test-only patch](evidence/2026-12-20-placement/thread-header.patch) keeps the canonical JSON body, binds loopback and adds a header with the Linux TID, cached once per thread. Apply it only to a disposable checkout of Aurora `441080bf782c88b242e5edc75a852258b7d88aac` (same tree as measured head `5a9149394fb6f6718fee5b62fec66f09de75d3aa`). The header, client verification and extra bytes alter the workload. Do not compare its rates to an uninstrumented server or infer a scheduler fix.
+
+The [driver](evidence/2026-12-20-placement/measure.py) reuses the existing listener-fd/epoll observer and teardown checks. The [wrk script](evidence/2026-12-20-placement/thread.lua) counts each TID and validates the exact reference body and status for every response. [18 raw process rows](evidence/2026-12-20-placement/placement.jsonl) include before/after membership, all per-thread CPU tick deltas, per-TID response counts, checked/errors, p50/p95/p99/p99.9 and server exit. Six rotating blocks, 1/2/4 configured workers, same binary and same CPU allowance 3–6; fresh server per setting, clients on 1,2, 32 persistent connections, 1 s warm-up and 2 s measured. Linux clock ticks were 100 Hz. Thread CPU ticks bracket the wrk process, slightly wider than its internal measurement interval.
+
+To reproduce, set `SRC` to an absolute disposable checkout of the product revision above, `EV` to an absolute copy of this dated evidence directory, and `WRK` to wrk at `a211dd5a7050b1f9e8a9870b95513060e72ac4a0`. Use LDC 1.42.0 and DUB 1.41.0. The original build used `dub build benchmarks/server.d --single --compiler=ldc2 --build=release`. A standalone DUB invocation can select new transitive versions over time. The replay manifest and lock below pin the measured graph, including eventcore 0.9.41; its resolved dependency graph and release link were independently checked. The package name and build path can change binary bytes.
+
+```sh
+git -C "$SRC" apply --check "$EV/thread-header.patch"
+git -C "$SRC" apply "$EV/thread-header.patch"
+REPLAY="$SRC/benchmarks/evidence/2026-12-20-placement/replay"
+mkdir -p "$REPLAY"
+cp "$EV/replay/dub.json" "$EV/replay/dub.selections.json" "$REPLAY/"
+cp "$SRC/benchmarks/server.d" "$REPLAY/server.d"
+dub build --root="$REPLAY" --compiler=ldc2 --build=release
+cp "$REPLAY/placement-replay" "$SRC/benchmarks/aurora_benchmark"
+python3 "$EV/measure.py" "$SRC" "$WRK" results-placement
+```
+
+Use a new empty output directory and keep port 8080 free. An incomplete listener map is unknown, not zero. Agreement of observed counts does not identify which epoll fd belongs to which TID, new-connection routing by the kernel, or behavior under open-loop load.
