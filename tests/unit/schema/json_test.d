@@ -206,3 +206,23 @@ unittest {
     assert(result.title.ptr != doc.root["title"].getString.ptr);
     assert(result.tags[0].ptr != doc.root["tags"][0].getString.ptr);
 }
+
+@("typed arrays preserve order and reject a late incompatible element")
+unittest {
+    import aurora.schema.exceptions : ParseException;
+    import aurora.schema.json : fromJSON;
+    import std.algorithm.iteration : map;
+    import std.array : join;
+    import std.conv : to;
+    import std.exception : assertThrown;
+    import std.range : iota;
+
+    assert(fromJSON!(int[])("[]") is null);
+    auto values = iota(600).map!(v => (v - 7).to!string).join(",");
+    auto actual = fromJSON!(int[])("[" ~ values ~ "]");
+    assert(actual.length == 600);
+    foreach (i, v; actual) assert(v == cast(int)i - 7);
+    auto nested = fromJSON!(int[][])("[[],[2,1],[-3]]");
+    assert(nested == [[], [2,1], [-3]]);
+    assertThrown!ParseException(fromJSON!(int[])("[" ~ values ~ `, "no"]`));
+}

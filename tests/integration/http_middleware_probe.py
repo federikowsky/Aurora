@@ -127,6 +127,15 @@ def probe_validation(port: int) -> None:
         status, _, body = request(port, "POST", "/readings", payload=payload)
         assert (status, body) == (200, f"{readings[0]}:{sum(readings)}".encode()), (status, body)
 
+    for count in (0, 1, 600):
+        readings = list(range(-7, count - 7))
+        body_in = json.dumps(readings, separators=(",", ":")).encode()
+        status, _, body = request(port, "POST", "/typed-readings", payload=body_in)
+        total = sum(i * value for i, value in enumerate(readings, 1))
+        assert (status, body) == (200, f"{count}:{total}".encode()), (status, body)
+    status, _, _ = request(port, "POST", "/typed-readings", payload=b'[1,2,"no"]')
+    assert status == 422, status
+
     for payload, code, reason in (
         (b'{"name":"Ada"}', 200, b"7"),
         (b'{"count":2147483647}', 200, b"2147483647"),
@@ -225,7 +234,7 @@ if __name__ == "__main__":
                 probe(port)
                 probe_validation(port)
                 probe_request_count(port)
-            print(f"PASS socket contract (19 routing + 9 validation + 5 typed mapping + 2 retained-value cases + 5 request-count reads/requests, workers={workers})", flush=True)
+            print(f"PASS socket contract (19 routing + 9 validation + 5 typed mapping + 4 typed-array + 2 retained-value cases + 5 request-count reads/requests, workers={workers})", flush=True)
     except (AssertionError, OSError) as error:
         print(f"FAIL middleware socket contract: {error!r}", flush=True)
         sys.exit(1)
