@@ -142,6 +142,18 @@ void main(string[] args)
         }
         ctx.send(first.getInt.to!string ~ ":" ~ total.to!string);
     });
+    app.post("/typed-readings", (ref Context ctx) {
+        import aurora.schema.json : fromJSON;
+        import aurora.schema.exceptions : ParseException;
+        try {
+            auto values = fromJSON!(int[])(ctx.request.body);
+            long total;
+            foreach (i, v; values) total += (cast(long)i + 1) * v;
+            ctx.send(values.length.to!string ~ ":" ~ total.to!string);
+        } catch (ParseException e) {
+            ctx.status(422).send(e.msg);
+        }
+    });
     app.post("/mapped", (ref Context ctx) {
         import aurora.schema.json : fromJSON;
         import aurora.schema.exceptions : ParseException;

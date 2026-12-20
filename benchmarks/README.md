@@ -124,3 +124,29 @@ taskset -c 2,3 wrk -t2 -c32 -d3s --latency -s benchmarks/evidence/2026-12-13-jso
 Start a fresh server for each binary/route, check readiness with GET `/ok`, warm the same route for 1 s with the same command, measure for 3 s, then terminate with SIGINT and check its exit. Repeat for GET `/ok` (pass `ok` to Lua) and POST `/mapped` (pass `mapped`). Both the HTTP status and **every completed response body** must match; socket errors, timeouts, wrong bodies or missing callback counts invalidate the sample. Rotate A1/B/A2, B/A2/A1, A2/A1/B: the first series has three blocks, the independent repeat five. No control/candidate equivalence margin is established. Socket CPU and maximum RSS cover the entire server process, including warm-up and shutdown; they are repeated on both phase rows, not additive.
 
 The D mapper uses 3,000 warm-up and 30,000 checked operations per case, five rotated blocks, D-GC enabled, with collection before timing. `allocatedInCurrentThread` excludes native FastjsonD and socket traffic. Read-only text is now owned; the six-byte string in the fixture costs 16 D-GC B/op instead of borrowing the tape. Do not extrapolate to arbitrary payload sizes or to zero end-to-end allocations.
+
+## Typed JSON arrays, 20 December 2026
+
+[Component driver](evidence/2026-12-20-arrays/arrays.d), [rotation](evidence/2026-12-20-arrays/compare.py), [all final rows](evidence/2026-12-20-arrays/component.csv), [loopback driver](evidence/2026-12-20-arrays/http_cost.py), [response checks](evidence/2026-12-20-arrays/verify.lua), [all socket rows](evidence/2026-12-20-arrays/socket.csv). This compares **typed request input**. The admission workflow's canonical GET `/json` serves an output and is a control for a different path.
+
+A1 and A2 are independent runs of the indexed mapper in Aurora `1ac71617b3c160164005e52c8a71c47eee1e275d`, B is the mapper here. Use the same FastjsonD [revision](https://github.com/federikowsky/Fastjsond/commit/3ccb67a279184e8b679e71cb30b53e705628d4ff) for both. The component used the same owner sources (PR head and merge have identical trees), GCC 14.2, LDC 1.42.0 and enabled D-GC on Linux x86-64. `fromJSON!(int[])` parses, converts and releases each document; every returned element and length is checked. Input preparation, warm-up, explicit pre-sample collection, report output and networking are outside the measured interval. The driver records all loop counts, collector counts and checksums. C++ new/new[] counters use [the owner bridge probe](https://github.com/federikowsky/Fastjsond/blob/3ccb67a279184e8b679e71cb30b53e705628d4ff/benchmarks/evidence/2026-12-20/count_new.cpp); use these binaries only for counts.
+
+```sh
+# Set FAST, BASE, CAND to absolute checkout paths; run from their shared parent.
+DRV="$CAND/benchmarks/evidence/2026-12-20-arrays"
+make -C "$FAST" -j2 CXX=c++ lib
+c++ -O2 -c "$FAST/benchmarks/evidence/2026-12-20/count_new.cpp" -o count_new.o
+for src in "$BASE" "$CAND"; do
+  ldc2 -O2 -release -enable-inlining -i -I"$src/source" -I"$FAST/source" "$DRV/arrays.d" "$FAST/build/api.o" "$FAST/build/simdjson.o" -L-lstdc++ -of="$src/arr-cost"
+  ldc2 -O2 -release -enable-inlining -d-version=CountNew -i -I"$src/source" -I"$FAST/source" "$DRV/arrays.d" "$FAST/build/api.o" "$FAST/build/simdjson.o" count_new.o -L-lstdc++ -L--wrap=_Znwm -L--wrap=_Znam -of="$src/arr-count"
+done
+python3 "$DRV/compare.py" "$BASE/arr-cost" "$CAND/arr-cost" "$BASE/arr-count" "$CAND/arr-count" 5
+```
+
+For HTTP, use the candidate's `tests/integration/middleware_probe_server.d` and both manifest/lock pins in **both** checkouts; change no mapper code in A. In each, run `dub build tests/integration/middleware_probe_server.d --single --compiler=ldc2 --build=release`. Build upstream wrk at `a211dd5a7050b1f9e8a9870b95513060e72ac4a0` with `make -j2 WITH_OPENSSL=/usr`. Then run:
+
+```sh
+python3 "$DRV/http_cost.py" "$BASE/tests/integration/aurora_middleware_probe_server" "$CAND/tests/integration/aurora_middleware_probe_server" /absolute/path/to/wrk out-http
+```
+
+The driver rotates three fresh one-worker server processes per block, five blocks; Linux server CPU 4, two wrk threads on CPUs 2,3, 16 keep-alive connections, 1 s warm-up and 2 s measurement per workload. For the control it checks the body of GET `/ok`; for POST `/typed-readings` it checks the status and the ordered weighted sum and length for every completed response. All transport errors and timeouts invalidate the sample. Percentiles are wrk per-window latencies, not a population-wide latency distribution. This short closed-loop experiment does not establish production tail behavior.

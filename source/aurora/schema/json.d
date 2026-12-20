@@ -303,9 +303,12 @@ T deserializeValue(T)(Value val) {
         if (!val.isArray) throw new ParseException("Expected array");
         alias E = typeof(T.init[0]);
         T result;
-        auto len = val.length;
-        for (size_t i = 0; i < len; i++) {
-            result ~= deserializeValue!E(val[i]);
+        // Zero or one element never needs a native cursor or a repeated index scan.
+        const count = val.length;
+        if (count == 0) return result;
+        if (count == 1) return [deserializeValue!E(val[0])];
+        foreach (Value element; val) {
+            result ~= deserializeValue!E(element);
         }
         return result;
     }
