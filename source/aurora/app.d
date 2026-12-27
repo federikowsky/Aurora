@@ -311,7 +311,7 @@ class App
     }
     
     /**
-     * Stop server gracefully
+     * Request immediate server stop.
      */
     void stop()
     {

@@ -78,6 +78,74 @@ def probe(binary, workers, mode):
     print(f"PASS listener lifecycle workers={workers} mode={mode}", flush=True)
 
 
+def retire(binary, workers, graceful):
+    """Keep accepted sockets across stop and a second run of the same Server."""
+    with tempfile.TemporaryDirectory() as tmp, socket.socket() as reservation:
+        root = Path(tmp)
+        reservation.bind(("127.0.0.1", 0))
+        port = reservation.getsockname()[1]
+        reservation.close()
+        mode = "retire-graceful" if graceful else "retire"
+        proc = subprocess.Popen([binary, str(port), str(workers), mode, tmp],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        clients = []
+
+        def keep_alive():
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            clients.append(c)
+            c.request("GET", "/")
+            r = c.getresponse()
+            assert (r.status, r.read()) == (200, b"ready") and c.sock is not None
+            return c
+
+        def retired(c, suffix):
+            # Use this exact transport; HTTPConnection must never reconnect it.
+            try:
+                c.sock.sendall(suffix)
+                data = c.sock.recv(80)
+            except (ConnectionResetError, BrokenPipeError):
+                return
+            assert not data, f"retired socket received {data!r}"
+
+        try:
+            until(lambda: ready(port), proc, "first run")
+            first = keep_alive()
+            fragment = keep_alive()
+            fragment.sock.sendall(b"GET /la")
+            if graceful:
+                admitted = keep_alive()
+                admitted.request("GET", "/in-flight", headers={"Connection": "close"})
+                until(lambda: (root / "in-flight").exists(), proc, "admitted handler")
+            (root / "stop-first").touch()
+            if graceful:
+                until(lambda: (root / "draining").exists(), proc, "drain started")
+                retired(first, b"GET /late HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                retired(fragment, b"te HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                (root / "release").touch()
+                r = admitted.getresponse()
+                assert (r.status, r.read()) == (200, b"ready")
+            until(lambda: (root / "returned").exists(), proc, "first return")
+            if not graceful:
+                retired(first, b"GET /late HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            (root / "restart").touch()
+            until(lambda: ready(port), proc, "second run")
+            if not graceful:
+                retired(fragment, b"te HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            (root / "stop-second").touch()
+            output = proc.communicate(timeout=6)[0]
+            expected = 6 if graceful else 4
+            assert proc.returncode == 0 and f"RETIRED {expected}\n".encode() in output, output
+        finally:
+            for c in clients:
+                c.close()
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+    print(f"PASS listener retirement workers={workers} mode={mode}", flush=True)
+
+
 for count in (1, 2):
     for scenario in ("early", "timer", "retry", "drain"):
         probe(str(Path(sys.argv[1]).resolve()), count, scenario)
+    for graceful in (False, True):
+        retire(str(Path(sys.argv[1]).resolve()), count, graceful)

@@ -18,6 +18,8 @@ For endpoints with a shared prefix or policy, use [a group](#middleware-and-poli
 
 `onStart` is a setup hook, before socket binding; it is not a readiness notification. Stopping in that hook skips binding. On the reuse-port worker path, a failed bind makes `App.listen()` / `Server.run()` throw to the caller after cleanup; a successfully run setup gets its stop hook. The same App may then be started again. `App.stop()` is immediate: an HTTP handler can request shutdown, but delivery of an in-progress response is not a drain guarantee.
 
+A stopped listener does not admit another HTTP request on a connection it already accepted. This also applies during `Server.gracefulStop()` and across sequential `run()` calls on the same Server. A request already admitted can finish during a graceful drain. A socket parked waiting for bytes may remain open until data, EOF or its configured read/keep-alive deadline; immediate stop does not promise synchronous closure of every peer socket.
+
 ## Request data and lifetime
 
 [Context](../source/aurora/web/context.d) gives access to `request`, `response`, `params` and request-local storage. Query/body access belongs to [HTTPRequest](../source/aurora/http/package.d), not fictional `ctx.query`/`ctx.body` getters. Raw accessor views are borrowed; convenience accessors can copy/allocate. Neither a `Context` copy nor a raw view extends the backing buffer's lifetime. Make an explicitly owned copy when data must outlive dispatch.

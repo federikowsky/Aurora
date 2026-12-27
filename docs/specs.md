@@ -34,6 +34,8 @@ No component is declared optimal merely because it exists. No new subsystem spli
 
 Workers report their actual bind result before pool startup returns. The final acknowledgment and stop use the same shared vibe-core manual event; listeners check the stop flags after every wake. If any bind fails, the pool stops and joins the tasks it launched, then propagates the first bind error. In steady state the listener-owning fibers stay parked; their event loops continue to serve sockets. A stop request wakes a task on the server's own event loop. A stop during setup does not try to exit a loop that has not started. The existing bounded join for normal shutdown is separate.
 
+Each listen attempt binds one callback whose captured retirement flag is shared by its connections. It is sealed before the stop hook; reopening the same Server cannot reopen that flag. A blocking read checks admission on return and every completed request checks it before accounting or dispatch. The current shutdown state covers the drain before the run returns. There is no per-connection shutdown task, socket registry or polling timer.
+
 The receive loop uses vibe-core's timed `waitForDataEx` only when `peek()` has no buffered bytes. New data resumes framing; EOF and timeout are distinct terminal results. `Server` reads its own HTTP counters on both listener paths. The multi-worker pool only supplies listener/connection observations; `Server.getErrors()` includes its listener failures as well as recorded HTTP runtime failures.
 
 ## Ownership and data lifetime
