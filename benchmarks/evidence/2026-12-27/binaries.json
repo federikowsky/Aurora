@@ -1,0 +1,54 @@
+{
+  "build-A/alloc-http": {
+    "bytes": 7600056,
+    "sha256": "4b1b1d3fa7757c69afc1a733ec0a6a83016e216fd699801f4506652f64ac3af8"
+  },
+  "build-A/benchmark": {
+    "bytes": 7614688,
+    "sha256": "96fab00cf1dea3577627066b796177c0f2fad8cfa7eb692a8e73ba503fe85427"
+  },
+  "build-A/isolation_probe_server": {
+    "bytes": 7601752,
+    "sha256": "427016427b8b06eaf3878b5218a587f25478c8ab5c58f35a6979449a1e983d3c"
+  },
+  "build-A/setup-alloc": {
+    "bytes": 7521504,
+    "sha256": "ceaaeda19c1b6c8532a9d8e88eb0e83d603073b16d02009c742ba6b1ee9fce6d"
+  },
+  "build-B/alloc-http": {
+    "bytes": 7600288,
+    "sha256": "ed39e79d36345a8be7dc814662627513a2ed87e1a46373e38c4445458354b53f"
+  },
+  "build-B/benchmark": {
+    "bytes": 7615032,
+    "sha256": "50d70fa7b44107886268f7b6ab7a567e56858c23d84a280d9222fb27a90b7512"
+  },
+  "build-B/isolation_probe_server": {
+    "bytes": 7602008,
+    "sha256": "8ecf53a00827ea18a6abeeae2ad31769ef7b478d22d848bfdc1f9532ee90a77d"
+  },
+  "build-B/setup-alloc": {
+    "bytes": 7521848,
+    "sha256": "53ee08e9f97178e1ed3c1d8a99dc3cf431089426f1826bf058a4a6afc63b1c38"
+  },
+  "drain-A/benchmark": {
+    "bytes": 7614944,
+    "sha256": "539a55c6024524c0499ae6f1f53b526f1a373a97b7fccef5c0ca4f3d408fac5e"
+  },
+  "drain-A/listener-http": {
+    "bytes": 7619904,
+    "sha256": "35e8095f83ef6049112739b32ee89e0a882888721d15b106f988a44558efc121"
+  },
+  "drain-B/benchmark": {
+    "bytes": 7614960,
+    "sha256": "1395d8c299cd8b820f92d7d16a49738517a3c458dc75efc3d02cce54ed2cc3df"
+  },
+  "drain-B/listener-http": {
+    "bytes": 7620128,
+    "sha256": "fe169b35957c64f09c41bf3b78f85d3f4cf39b4f8c7ba77ed595b547c6e9557a"
+  },
+  "wrk/wrk": {
+    "bytes": 4392944,
+    "sha256": "f834d9131f84a45e47d65b654e45d0dd500eb38e1c3be92f389a77ce10e962c6"
+  }
+}

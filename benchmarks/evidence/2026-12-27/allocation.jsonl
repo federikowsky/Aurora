@@ -1,0 +1,10 @@
+{"block": 0, "stage": "A", "checked": 4353, "operations": 4096, "serving_bytes": 1376256, "collections": 1, "owner_bytes": 27120, "serving_tid": 30, "exit": 0}
+{"block": 0, "stage": "B", "checked": 4353, "operations": 4096, "serving_bytes": 1376256, "collections": 1, "owner_bytes": 27328, "serving_tid": 43, "exit": 0}
+{"block": 1, "stage": "B", "checked": 4353, "operations": 4096, "serving_bytes": 1376256, "collections": 1, "owner_bytes": 27136, "serving_tid": 56, "exit": 0}
+{"block": 1, "stage": "A", "checked": 4353, "operations": 4096, "serving_bytes": 1376256, "collections": 1, "owner_bytes": 27120, "serving_tid": 69, "exit": 0}
+{"block": 2, "stage": "A", "checked": 4353, "operations": 4096, "serving_bytes": 1376256, "collections": 1, "owner_bytes": 27312, "serving_tid": 82, "exit": 0}
+{"block": 2, "stage": "B", "checked": 4353, "operations": 4096, "serving_bytes": 1376256, "collections": 1, "owner_bytes": 27328, "serving_tid": 95, "exit": 0}
+{"block": 3, "stage": "B", "checked": 4353, "operations": 4096, "serving_bytes": 1376256, "collections": 1, "owner_bytes": 27328, "serving_tid": 108, "exit": 0}
+{"block": 3, "stage": "A", "checked": 4353, "operations": 4096, "serving_bytes": 1376256, "collections": 1, "owner_bytes": 27120, "serving_tid": 121, "exit": 0}
+{"block": 4, "stage": "A", "checked": 4353, "operations": 4096, "serving_bytes": 1376256, "collections": 1, "owner_bytes": 27312, "serving_tid": 134, "exit": 0}
+{"block": 4, "stage": "B", "checked": 4353, "operations": 4096, "serving_bytes": 1376256, "collections": 1, "owner_bytes": 27328, "serving_tid": 147, "exit": 0}

@@ -1,0 +1,5 @@
+Frozen before placement prototype testing, 2026-12-27 06:00 UTC.
+A = fc353de44cc22348ceadfb3912998dc726b44bef, all first-party pins as in root lock.
+B = same worker callback, real binds, stop signal and admission; only change how its owners are submitted/retired. Try an instance-sized vibe.core.taskpool.TaskPool.runTaskDist.
+Primary: two independently blocking App instances (separate control threads) with a pre-existing, smaller process pool; exact N distinct listening event loops on Linux, correct replies; stopping one, retry on the same App after occupied port and normal process exit must leave sibling and pre-existing pool usable. Test an otherwise idle retained keep-alive during stop. No driver-handle leak diagnostics, background leftovers, forced kills, exceptions or release-only shortcuts accepted. If cleanup fails, reject this design even when placement/timing is favorable.
+Secondary: single instance 1/2/4, ordinary HTTP tests, allocation scope, checked canonical TCP. Do not equate serving thread count with guaranteed fairness. Throughput only when checks and exit eligible.

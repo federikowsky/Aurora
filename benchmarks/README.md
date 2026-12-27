@@ -172,3 +172,37 @@ python3 "$EV/measure.py" "$SRC" "$WRK" results-placement
 ```
 
 Use a new empty output directory and keep port 8080 free. An incomplete listener map is unknown, not zero. Agreement of observed counts does not identify which epoll fd belongs to which TID, new-connection routing by the kernel, or behavior under open-loop load.
+
+## Listener shutdown, connection retirement and placement (27 December 2026)
+
+This is a dated experiment. [Raw observations, binaries' fingerprints and drivers](evidence/2026-12-27/) distinguish three product revisions: baseline `fc353de44cc22348ceadfb3912998dc726b44bef`; admission after #29 `03deb3e4337ebd347c1b6b95de1aef4a0860253d`; event wait after #30 `e49738ecdb501b4b6bba5df2fe367d7b4a9ae70d` (public candidate). The per-instance worker-pool patch is a **rejected experiment**, based on the first revision. Product equivalents are identified by Git tree; drivers are identical within each paired experiment. The checked HTTP binaries for the two experiments were rebuilt independently. Do not compare their stages across studies.
+
+Setup: Linux with procfs, Python 3, taskset, LDC 1.42.0 and DUB 1.41.0, complete standalone dependency lock from [the previous replay](evidence/2026-12-20-placement/replay/dub.selections.json). The original container had AMD EPYC 9V74, CPUs 0–8 in affinity, 100 ticks/s, 10,206,448 KiB visible RAM, Debian 13.7, kernel 6.18.64, glibc 2.41. CPU/memory quotas and physical isolation unknown. wrk was built from `a211dd5a7050b1f9e8a9870b95513060e72ac4a0` with its standard local build. Paths below assume the repository root, an empty temporary directory and a built wrk executable in `WRK`. Use a free loopback port 8080 for the throughput drivers; run them separately.
+
+```bash
+E="$PWD/benchmarks/evidence/2026-12-27"
+D="$(mktemp -d)"
+git worktree add --detach "$D/pre" fc353de44cc22348ceadfb3912998dc726b44bef
+git worktree add --detach "$D/admit" 03deb3e4337ebd347c1b6b95de1aef4a0860253d
+git worktree add --detach "$D/park" e49738ecdb501b4b6bba5df2fe367d7b4a9ae70d
+for s in pre admit park; do
+  python3 "$E/replay.py" "$D/$s" "$D/$s/benchmarks/server.d" "$D/bench-$s"
+done
+python3 "$E/checked-http.py" "$D/pre" "$D/bench-pre/placement-replay" "$D/bench-admit/placement-replay" "$WRK" "$D/throughput"
+python3 "$E/checked-http.py" "$D/admit" "$D/bench-admit/placement-replay" "$D/bench-park/placement-replay" "$WRK" "$D/churn" churn
+
+for s in pre admit; do
+  python3 "$E/replay.py" "$D/$s" "$E/alloc-http.d" "$D/alloc-$s"
+  python3 "$E/replay.py" "$D/$s" "$E/isolation_probe_server.d" "$D/multi-$s"
+done
+python3 "$E/alloc-http.py" "$D/alloc-pre/placement-replay" "$D/alloc-admit/placement-replay" "$D/alloc"
+python3 "$E/isolation.py" "$D/pre" "$D/multi-pre/placement-replay" "$D/multi-admit/placement-replay"
+for s in admit park; do
+  python3 "$E/replay.py" "$D/$s" "$D/park/tests/integration/listener_lifecycle_probe_server.d" "$D/drain-$s"
+done
+python3 "$E/drain-window.py" "$D/park" "$D/drain-admit/placement-replay" "$D/drain-park/placement-replay" "$D/drain.jsonl"
+```
+
+The two-App diagnostic starts two blocking control threads, with 2 and 1 configured listeners and one pre-initialized process-pool thread. It records actual handler thread IDs on 32 fresh connections per endpoint, maps listener FDs to epoll sets, retries an occupied bind, and stops A with B running and a quiet connection retained. Evaluate peer outcome **and** runtime diagnostics, not only exit code. The optional pool experiment is reproducible in a separate baseline worktree by running `gzip -dc "$E/placement-prototype.patch.gz" | git -C "$D/experimental" apply -` (where `experimental` is a fresh baseline worktree) and building the same two-App probe there. It is not a production patch.
+
+The two useful-throughput experiments each rotate A1/B/A2 across five blocks. Both baseline labels run the same binary. Server: one worker, CPU 3, in-flight cap disabled. wrk: CPU 1,2, 2 threads/32 persistent connections, 1 s warm + 2 s measured; close-after-every-GET uses CPU 1, 1 thread/1 connection. Lua checks every status and body in both phases. Each row includes the six error counters, all four percentiles, CPU seconds and peak RSS for the **whole server lifetime**. The registration/setup observations build the [existing probe](evidence/2026-12-06-pool.d). TCP allocation uses one fresh process per stage, GC on, one retained checked connection; setup/teardown, native heap and client are outside the serving-thread window. The separate shutdown study keeps one legitimate handler suspended; measure the entire process before/during graceful stop (~0.65 s each), release it, require a correct response, restart the same Server, and require exit zero. Raw per-process JSON includes elapsed nanoseconds and OS ticks. The scorecard owns interpretation and open boundaries.
