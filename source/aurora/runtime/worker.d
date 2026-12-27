@@ -200,6 +200,12 @@ final class WorkerPool
         }
     }
     
+    // The server can park a graceful drain on the same event as bind/stop.
+    package(aurora.runtime) ref shared(ManualEvent) connectionChanges() @safe nothrow
+    {
+        return lifecycle;
+    }
+
     /// Get aggregated stats
     ulong getTotalConnections() @safe nothrow
     {
@@ -262,7 +268,11 @@ final class WorkerPool
                     atomicOp!"+="(state.activeConnections, 1);
                     
                     scope(exit)
-                        atomicOp!"-="(state.activeConnections, 1);
+                    {
+                        if (atomicOp!"-="(state.activeConnections, 1) == 0 &&
+                            atomicLoad(pool.poolShuttingDown))
+                            pool.lifecycle.emit();
+                    }
                     
                     // Delegate to actual handler
                     if (pool.connectionHandler !is null)

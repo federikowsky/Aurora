@@ -22,7 +22,7 @@ void main(string[] args)
     cfg.port = to!ushort(args[1]);
     cfg.numWorkers = to!uint(args[2]);
     auto mode = args[3], dir = args[4];
-    if (mode == "retire" || mode == "retire-graceful")
+    if (mode == "retire" || mode == "retire-graceful" || mode == "retire-deadline")
     {
         import core.atomic : atomicLoad, atomicOp;
         Server server;
@@ -47,7 +47,7 @@ void main(string[] args)
                 {
                     auto stopFile = buildPath(dir, pass == 1 ? "stop-first" : "stop-second");
                     while (!exists(stopFile)) sleep(2.msecs);
-                    if (mode == "retire-graceful" && pass == 1)
+                    if (mode != "retire" && pass == 1)
                     {
                         runTask(() nothrow {
                             try
@@ -57,7 +57,12 @@ void main(string[] args)
                             }
                             catch (Exception) {}
                         });
-                        server.gracefulStop(4.seconds);
+                        import core.time : MonoTime;
+                        const before = MonoTime.currTime;
+                        server.gracefulStop(mode == "retire-deadline" ? 250.msecs : 4.seconds);
+                        if (mode == "retire-deadline")
+                            write(buildPath(dir, "elapsed-ms"),
+                                  to!string((MonoTime.currTime - before).total!"msecs"));
                     }
                     else server.stop();
                 }
@@ -66,7 +71,8 @@ void main(string[] args)
         });
         server.run();
         write(buildPath(dir, "returned"), "first run stopped");
-        while (!exists(buildPath(dir, "restart"))) Thread.sleep(2.msecs);
+        // Keep the control thread's event loop available between runs too.
+        while (!exists(buildPath(dir, "restart"))) sleep(2.msecs);
         server.run();
         if (atomicLoad(late) != 0) throw new Exception("retired connection called handler");
         writeln("RETIRED ", server.getRequests());
