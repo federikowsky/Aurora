@@ -17,7 +17,7 @@ module aurora.runtime.server;
 // ============================================================================
 
 // vibe-core networking
-import vibe.core.net : listenTCP, TCPListener, TCPConnection, TCPListenOptions, WaitForDataStatus;
+import vibe.core.net : listenTCP, TCPListener, TCPConnection, TCPConnectionDelegate, TCPListenOptions, WaitForDataStatus;
 import vibe.core.sync : ManualEvent, createSharedManualEvent;
 import vibe.core.core : runTask, runEventLoop, exitEventLoop, yield,
                         createLeanTimer, Timer;
@@ -1187,20 +1187,27 @@ final class Server
         // Platform-specific startup
         try
         {
+            // The listener's delegate owns this flag. A subsequent run may reset
+            // Server.shuttingDown, but it cannot revive a previous connection.
+            shared bool retired;
+            scope(exit) atomicStore(retired, true);
             // A setup hook may stop the server synchronously.
             if (atomicLoad(running))
             {
+                auto accept = (TCPConnection conn) @safe nothrow {
+                    handleConnection(conn, &retired);
+                };
                 static if (USE_WORKER_POOL)
                 {
                     // Linux/FreeBSD: Multi-worker mode with SO_REUSEPORT
                     // Each task owns a listener; its serving loop is chosen by vibe-core.
                     // Kernel distributes connections across workers
-                    runWithWorkerPool(numWorkers);
+                    runWithWorkerPool(numWorkers, accept);
                 }
                 else
                 {
                     // macOS/Windows: Single event loop with fiber pool
-                    runWithSingleListener();
+                    runWithSingleListener(accept);
                 }
             }
         }
@@ -1226,14 +1233,14 @@ final class Server
     // Platform-specific run implementations
     static if (USE_WORKER_POOL)
     {
-        private void runWithWorkerPool(uint numWorkers) @trusted
+        private void runWithWorkerPool(uint numWorkers, TCPConnectionDelegate accept) @trusted
         {
             // Create worker pool
             workerPool = new WorkerPool(
                 numWorkers,
                 config.port,
                 config.host,
-                &handleConnection
+                accept
             );
             
             // Start all workers
@@ -1251,12 +1258,12 @@ final class Server
         }
     }
     
-    private void runWithSingleListener() @trusted
+    private void runWithSingleListener(TCPConnectionDelegate accept) @trusted
     {
         // Create single listener
         listener = listenTCP(
             config.port,
-            &handleConnection,
+            accept,
             config.host,
             TCPListenOptions.reuseAddress
         );
@@ -1547,10 +1554,15 @@ final class Server
         throw e;
     }
     
-    private void handleConnection(TCPConnection conn) @safe nothrow
+    private bool acceptsRequest(shared(bool)* retired) @safe nothrow
+    {
+        return !atomicLoad(shuttingDown) && !atomicLoad(*retired);
+    }
+
+    private void handleConnection(TCPConnection conn, shared(bool)* retired) @safe nothrow
     {
         // Check if shutting down
-        if (atomicLoad(shuttingDown))
+        if (!acceptsRequest(retired))
         {
             atomicOp!"+="(rejectedDuringShutdown, 1);
             safeClose(conn);
@@ -1577,7 +1589,7 @@ final class Server
         
         try
         {
-            processConnection(conn);
+            processConnection(conn, retired);
         }
         catch (Exception e)
         {
@@ -1706,7 +1718,7 @@ final class Server
         }
     }
     
-    private void processConnection(TCPConnection conn) @trusted
+    private void processConnection(TCPConnection conn, shared(bool)* retired) @trusted
     {
         // Set timeouts
         conn.readTimeout = config.readTimeout;
@@ -1727,7 +1739,7 @@ final class Server
         uint requestCount = 0;
         
         // Keep-alive loop
-        while (atomicLoad(running) && !atomicLoad(shuttingDown))
+        while (acceptsRequest(retired))
         {
             // Check max requests per connection
             if (maxRequests > 0 && requestCount >= maxRequests)
@@ -1800,7 +1812,9 @@ final class Server
                     auto chunk = conn.peek();
                     if (!chunk.length)
                     {
-                        final switch (conn.waitForDataEx(conn.readTimeout))
+                        const result = conn.waitForDataEx(conn.readTimeout);
+                        if (!acceptsRequest(retired)) return;
+                        final switch (result)
                         {
                             case WaitForDataStatus.dataAvailable:
                                 chunk = conn.peek();
@@ -1940,6 +1954,9 @@ final class Server
                 catch (Exception) {}
             }
             
+            // Admit the completed request. A stop during its read cannot hand
+            // new work to the application, including on an old keep-alive.
+            if (!acceptsRequest(retired)) return;
             requestCount++;
             atomicOp!"+="(totalRequests, 1);
 
@@ -1947,8 +1964,6 @@ final class Server
             // wire-level header matches what the server will actually do.
             bool keepAlive = request.shouldKeepAlive();
             if (maxRequests > 0 && requestCount >= maxRequests)
-                keepAlive = false;
-            if (!atomicLoad(running) || atomicLoad(shuttingDown))
                 keepAlive = false;
             
             // === IN-FLIGHT REQUEST LIMIT CHECK ===

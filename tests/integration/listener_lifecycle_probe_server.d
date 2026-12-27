@@ -22,6 +22,56 @@ void main(string[] args)
     cfg.port = to!ushort(args[1]);
     cfg.numWorkers = to!uint(args[2]);
     auto mode = args[3], dir = args[4];
+    if (mode == "retire" || mode == "retire-graceful")
+    {
+        import core.atomic : atomicLoad, atomicOp;
+        Server server;
+        shared uint late;
+        uint runs;
+        void serve(scope HTTPRequest* rq, scope ref ResponseBuffer response) @trusted
+        {
+            if (rq.pathRaw() == "/late") atomicOp!"+="(late, 1u);
+            if (rq.pathRaw() == "/in-flight")
+            {
+                write(buildPath(dir, "in-flight"), "admitted");
+                while (!exists(buildPath(dir, "release"))) sleep(2.msecs);
+            }
+            response.write(200, "text/plain", "ready");
+        }
+        RequestHandler handle = &serve;
+        server = new Server(handle, cfg);
+        server.hooks.onStart(() {
+            const pass = ++runs;
+            runTask(() nothrow {
+                try
+                {
+                    auto stopFile = buildPath(dir, pass == 1 ? "stop-first" : "stop-second");
+                    while (!exists(stopFile)) sleep(2.msecs);
+                    if (mode == "retire-graceful" && pass == 1)
+                    {
+                        runTask(() nothrow {
+                            try
+                            {
+                                while (!server.isShuttingDown) sleep(2.msecs);
+                                write(buildPath(dir, "draining"), "closed admission");
+                            }
+                            catch (Exception) {}
+                        });
+                        server.gracefulStop(4.seconds);
+                    }
+                    else server.stop();
+                }
+                catch (Exception) { server.stop(); }
+            });
+        });
+        server.run();
+        write(buildPath(dir, "returned"), "first run stopped");
+        while (!exists(buildPath(dir, "restart"))) Thread.sleep(2.msecs);
+        server.run();
+        if (atomicLoad(late) != 0) throw new Exception("retired connection called handler");
+        writeln("RETIRED ", server.getRequests());
+        return;
+    }
     if (mode == "drain")
     {
         Server server;

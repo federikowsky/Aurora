@@ -1,6 +1,8 @@
 # Change history
 
-## Unreleased — updated 25 November 2026
+## Unreleased
+
+- A stopped HTTP listener no longer dispatches late keep-alive requests, including when the same Server starts again. Work admitted before a graceful drain can still finish. No application changes are required.
 
 - Declare related routes in `group(prefix, policy, define)` and register a method-specific rule as `put(path, policy, handler)`. Plain routes still take just path and handler. Standalone routers and precomposed handlers remain supported; stored verb references require an explicit delegate type. No extra match or hierarchy walk during requests. Keep App middleware on fallback/OPTIONS. Mount snapshots the child's effective routes without changing its prefix, and an incomplete static branch permits a parameter match. **Breaking configuration/continuation changes:** duplicate routes and conflicting capture names now throw at setup; router prefixes are read-only, the exposed child graph is removed, and `next` is synchronous, scoped and single-use. [Migration and ordering](docs/API.md#middleware-and-policies).
 
