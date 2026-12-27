@@ -2,6 +2,7 @@
 """Real bind failure, same-App retry, and stop during setup or from a worker."""
 from pathlib import Path
 import http.client
+import os
 import socket
 import subprocess
 import sys
@@ -78,14 +79,30 @@ def probe(binary, workers, mode):
     print(f"PASS listener lifecycle workers={workers} mode={mode}", flush=True)
 
 
-def retire(binary, workers, graceful):
+def check_parked(proc):
+    stat = Path("/proc") / str(proc.pid) / "stat"
+    if not stat.exists():
+        print("SKIP graceful drain CPU: Linux process ticks unavailable", flush=True)
+        return
+    def ticks():
+        fields = stat.read_text().rsplit(")", 1)[1].split()
+        return int(fields[11]) + int(fields[12])
+    start = time.monotonic()
+    before = ticks()
+    time.sleep(.5)
+    elapsed = time.monotonic() - start
+    cpu = (ticks() - before) / os.sysconf("SC_CLK_TCK")
+    assert cpu < .25 * elapsed, f"graceful wait used {cpu:.3f}s CPU / {elapsed:.3f}s"
+
+
+def retire(binary, workers, mode):
     """Keep accepted sockets across stop and a second run of the same Server."""
     with tempfile.TemporaryDirectory() as tmp, socket.socket() as reservation:
         root = Path(tmp)
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
         reservation.close()
-        mode = "retire-graceful" if graceful else "retire"
+        graceful = mode == "retire-graceful"
         proc = subprocess.Popen([binary, str(port), str(workers), mode, tmp],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         clients = []
@@ -121,10 +138,14 @@ def retire(binary, workers, graceful):
                 until(lambda: (root / "draining").exists(), proc, "drain started")
                 retired(first, b"GET /late HTTP/1.1\r\nHost: localhost\r\n\r\n")
                 retired(fragment, b"te HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                check_parked(proc)
                 (root / "release").touch()
                 r = admitted.getresponse()
                 assert (r.status, r.read()) == (200, b"ready")
             until(lambda: (root / "returned").exists(), proc, "first return")
+            if mode == "retire-deadline":
+                # Both accepted sockets are still quiet. Only the deadline ends this drain.
+                assert int((root / "elapsed-ms").read_text()) >= 240
             if not graceful:
                 retired(first, b"GET /late HTTP/1.1\r\nHost: localhost\r\n\r\n")
             (root / "restart").touch()
@@ -147,5 +168,5 @@ def retire(binary, workers, graceful):
 for count in (1, 2):
     for scenario in ("early", "timer", "retry", "drain"):
         probe(str(Path(sys.argv[1]).resolve()), count, scenario)
-    for graceful in (False, True):
-        retire(str(Path(sys.argv[1]).resolve()), count, graceful)
+    for mode in ("retire", "retire-graceful", "retire-deadline"):
+        retire(str(Path(sys.argv[1]).resolve()), count, mode)

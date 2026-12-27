@@ -19,7 +19,7 @@ module aurora.runtime.server;
 // vibe-core networking
 import vibe.core.net : listenTCP, TCPListener, TCPConnection, TCPConnectionDelegate, TCPListenOptions, WaitForDataStatus;
 import vibe.core.sync : ManualEvent, createSharedManualEvent;
-import vibe.core.core : runTask, runEventLoop, exitEventLoop, yield,
+import vibe.core.core : runTask, runEventLoop, exitEventLoop,
                         createLeanTimer, Timer;
 import vibe.core.task : Task, InterruptException;
 import vibe.core.log : logInfo, logWarn, logError, logDebug;
@@ -1288,7 +1288,11 @@ final class Server
         if (!atomicLoad(running)) return;
         bool inLoop;
         auto waiter = runTask(() nothrow {
-            try { stopRequested.wait(generation); }
+            int observed = generation;
+            try
+            {
+                while (atomicLoad(running)) observed = stopRequested.wait(observed);
+            }
             catch (Exception) { return; }
             if (inLoop) exitEventLoop();
         });
@@ -1344,20 +1348,21 @@ final class Server
             catch (Exception) {}
         }
         
-        // Wait for active connections to finish (with timeout)
-        auto deadline = MonoTime.currTime + timeout;
-        
-        while (MonoTime.currTime < deadline)
+        // A final connection may close between observing its count and waiting.
+        // Read the event generation first, and always recheck the count on wake.
+        auto changes = &stopRequested;
+        static if (USE_WORKER_POOL)
+            if (workerPool !is null) changes = &workerPool.connectionChanges();
+        const deadline = MonoTime.currTime + timeout;
+        while (true)
         {
-            auto active = getActiveConnections();
-            if (active == 0)
-                break;
-            
-            // Yield to allow other fibers to complete
-            try { yield(); }
-            catch (Exception) {}
+            const generation = changes.emitCount;
+            if (getActiveConnections() == 0) break;
+            const remaining = deadline - MonoTime.currTime;
+            if (remaining <= Duration.zero) break;
+            changes.waitUninterruptible(remaining, generation);
         }
-        
+
         // Now fully stop
         atomicStore(running, false);
         
@@ -1580,8 +1585,10 @@ final class Server
         
         scope(exit)
         {
-            atomicOp!"-="(activeConnections, 1);
+            const remaining = atomicOp!"-="(activeConnections, 1);
             safeClose(conn);
+            static if (!USE_WORKER_POOL)
+                if (remaining == 0 && atomicLoad(shuttingDown)) stopRequested.emit();
             
             // Check if we should exit overload state (hysteresis)
             checkOverloadRecovery();

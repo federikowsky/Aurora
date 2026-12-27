@@ -18,7 +18,7 @@ For endpoints with a shared prefix or policy, use [a group](#middleware-and-poli
 
 `onStart` is a setup hook, before socket binding; it is not a readiness notification. Stopping in that hook skips binding. On the reuse-port worker path, a failed bind makes `App.listen()` / `Server.run()` throw to the caller after cleanup; a successfully run setup gets its stop hook. The same App may then be started again. `App.stop()` is immediate: an HTTP handler can request shutdown, but delivery of an in-progress response is not a drain guarantee.
 
-A stopped listener does not admit another HTTP request on a connection it already accepted. This also applies during `Server.gracefulStop()` and across sequential `run()` calls on the same Server. A request already admitted can finish during a graceful drain. A socket parked waiting for bytes may remain open until data, EOF or its configured read/keep-alive deadline; immediate stop does not promise synchronous closure of every peer socket.
+A stopped listener does not admit another HTTP request on a connection it already accepted. This also applies during `Server.gracefulStop()` and across sequential `run()` calls on the same Server. A request already admitted can finish during a graceful drain. A socket parked waiting for bytes may remain open until its owner processes data, EOF or the configured read/keep-alive deadline; immediate stop does not promise synchronous closure of every peer socket. `Server.gracefulStop(timeout)` waits for active connections up to the supplied deadline. Call it from a control thread or separate task if the current HTTP handler must finish: waiting synchronously inside that handler would wait on the caller itself.
 
 ## Request data and lifetime
 
